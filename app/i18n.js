@@ -40,8 +40,8 @@ const korean = {
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "“new skill”을 입력하거나 edit skill, disable skill, enable skill, delete skill 뒤에 이름을 입력하세요.",
   "Check the name with “list skills”.": "“list skills”로 이름을 확인하세요.",
-  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
-    "이름, 실행 문구, 지침을 |로 구분하세요. Enter로 저장하고 Esc로 취소하세요. 실행하면 AI에 지침이 전달돼요.",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI. Include “preview only” to block AI actions in this chat.":
+    "이름, 실행 문구, 지침을 |로 구분하세요. Enter로 저장하고 Esc로 취소하세요. 실행하면 AI에 지침이 전달돼요. 이 대화에서 AI 동작을 차단하려면 “preview only”를 포함하세요.",
   "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
     "이름 | 문구 | 지침 형식으로 각각 64자, 120자, 8,000자까지 입력하세요.",
   "Choose a phrase that isn’t a built-in command or an approval.":
@@ -1186,8 +1186,8 @@ const simplifiedChinese = {
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "输入“new skill”，或输入 edit skill、disable skill、enable skill 或 delete skill，后接名称。",
   "Check the name with “list skills”.": "用“list skills”检查名称。",
-  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
-    "用 | 分隔名称、触发短语和指令。按回车保存，按 Esc 取消。触发后会将指令发送给你的 AI。",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI. Include “preview only” to block AI actions in this chat.":
+    "用 | 分隔名称、触发短语和指令。按回车保存，按 Esc 取消。触发后会将指令发送给你的 AI。加入“preview only”可阻止 AI 在本次对话中操作电脑。",
   "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
     "请输入名称 | 短语 | 指令，分别限 64、120 和 8,000 个字符。",
   "Choose a phrase that isn’t a built-in command or an approval.":
@@ -2283,8 +2283,8 @@ const traditionalChinese = {
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "輸入「new skill」，或輸入 edit skill、disable skill、enable skill 或 delete skill，後接名稱。",
   "Check the name with “list skills”.": "用「list skills」檢查名稱。",
-  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
-    "用 | 分隔名稱、觸發片語和指示。按 Enter 儲存，按 Esc 取消。觸發後會將指示傳給你的 AI。",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI. Include “preview only” to block AI actions in this chat.":
+    "用 | 分隔名稱、觸發片語和指示。按 Enter 儲存，按 Esc 取消。觸發後會將指示傳給你的 AI。加入「preview only」可阻止 AI 在這次對話中操作電腦。",
   "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
     "請輸入名稱 | 片語 | 指示，分別限 64、120 和 8,000 個字元。",
   "Choose a phrase that isn’t a built-in command or an approval.":

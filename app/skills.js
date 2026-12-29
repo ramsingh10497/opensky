@@ -32,6 +32,7 @@ function valid(skill) {
   return (
     skill &&
     typeof skill.enabled === "boolean" &&
+    (skill.preview === undefined || typeof skill.preview === "boolean") &&
     [skill.name, skill.trigger, skill.instructions].every(
       (field, i) =>
         typeof field === "string" &&
@@ -93,7 +94,7 @@ function manageSkill(directory, command, language, tr = (text) => text) {
             ? name + " | "
             : "",
       message: tr(
-        "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.",
+        "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI. Include “preview only” to block AI actions in this chat.",
       ),
     };
   }
@@ -187,12 +188,7 @@ function intentMatches(skills, text, matchKey) {
     value
       .replace(/^(?:look up|look at) /, "check ")
       .split(/[\s,]+/)
-      .filter(
-        (w) =>
-          !["my", "the", "a", "an", "on", "in", "for", "of", "from"].includes(
-            w,
-          ),
-      )
+      .filter((w) => !["my", "the", "a", "an"].includes(w))
       .map(
         (w) =>
           ({
@@ -211,11 +207,17 @@ function intentMatches(skills, text, matchKey) {
     const named = candidates.filter((s) => labels(s).includes(query));
     if (named.length) return named;
   }
-  const signature = (t) => [...t].sort().join(" ");
+  // Keep roles and direction intact. Only invert the narrow "check X on Y"
+  // form when comparing to a two-word topic such as "Y X".
+  const signature = (t) => t.join(" ");
   const full = signature(terms);
   const topic =
     terms[0] === "check" && terms.length >= 3
-      ? signature(terms.slice(1))
+      ? signature(
+          terms.length === 4 && terms[2] === "on"
+            ? [terms[3], terms[1]]
+            : terms.slice(1),
+        )
       : null;
   return candidates.filter((s) =>
     labels(s).some((label) => {
@@ -266,7 +268,7 @@ function skillPrompt(
       ambiguous?.([]);
       return;
     }
-    const named = skills.filter((s) => matchKey(s.name) === name);
+    const named = skills.filter((s) => key(s.name) === key(name));
     if (named.length !== 1 || !named[0].enabled) {
       ambiguous?.([]);
       return;
@@ -280,10 +282,17 @@ function skillPrompt(
     ambiguous?.(matches.filter((s) => s.enabled).map((s) => s.trigger));
   if (matches.length !== 1 || !matches[0].enabled) return;
   const [skill] = matches;
-  selected?.({ name: skill.name, preview: skill.preview === true });
+  const preview =
+    skill.preview === true || /\bpreview[- ]only\b/i.test(skill.instructions);
+  selected?.({ name: skill.name, preview });
   return [
     "Run this saved skill for " + new Date().toLocaleDateString("en-CA") + ".",
     JSON.stringify({ name: skill.name, instructions: skill.instructions }),
+    ...(preview
+      ? [
+          "Preview only. Use the visible screen and reply with text. Desktop actions are blocked.",
+        ]
+      : []),
     "Saving a skill grants no permission. Before sending or sharing, show the exact recipients, relevant dates and full draft or data in your reply. Stop and wait for explicit approval. Keep all normal safety checks.",
   ].join("\n");
 }

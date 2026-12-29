@@ -1767,3 +1767,63 @@ test("a skill never authorizes sending or sharing, even with Never", async (t) =
   assert.deepEqual(inputs, []);
   assert.equal(prompts.length, 1, JSON.stringify(submit.last()));
 });
+
+test("preview blocks direct and screen-bound model actions through follow-ups", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skills-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const attempts = [],
+    inputs = [];
+  class Client {
+    constructor(_, callbacks) {
+      this.callbacks = callbacks;
+      this.interrupt = callbacks.cancel;
+    }
+    async ask(text) {
+      const c = this.callbacks;
+      if (text === "simulate speech") c.skill("Daily briefing.");
+      const steps = [{ action: "scroll", dy: 413 }];
+      for (const run of [
+        () => c.act(steps),
+        async () => {
+          await c.observe("frame", false);
+          await c.bind("frame")(steps);
+        },
+      ]) {
+        try {
+          await run();
+          attempts.push("allowed");
+        } catch (e) {
+          attempts.push(e.message);
+        }
+      }
+      c.done("Finished");
+    }
+    close() {}
+  }
+  const submit = loadCommand(
+    t,
+    Client,
+    {
+      active: () => "editor",
+      typing: () => false,
+      scroll: (dy) => inputs.push(dy),
+    },
+    () => ({ x: 0, y: 0 }),
+    { access: { close() {}, run: async () => null }, reviewLevel: "never" },
+  );
+  t.after(submit.stop);
+  require("electron").app.getPath = () => dir;
+  await submit({}, "new skill");
+  await submit(
+    {},
+    "Daily | Daily briefing | Preview-only. Read the visible page.",
+    submit.lesson().editor,
+  );
+  await submit({}, '@"Daily"');
+  await submit({}, "continue");
+  submit.stop();
+  await submit({}, "simulate speech");
+  assert.deepEqual(inputs, []);
+  assert.equal(attempts.length, 6);
+  for (const message of attempts) assert.match(message, /preview.only/i);
+});

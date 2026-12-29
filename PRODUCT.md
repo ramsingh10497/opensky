@@ -878,6 +878,8 @@ Type `list skills` to see names, phrases and disabled skills. Use `edit skill Mo
 | **SKILL-1** | Management stays local. Settings reads only the names, phrases and enabled states. Cancel closes the editor. Invalid edits stay there. Names and phrases must each be unique, even when disabled. Editing keeps the enabled state. |
 | **SKILL-2** | Built-in commands take priority. Match a whole typed request or final local transcript, ignoring case, repeated spaces and final sentence punctuation. For speech only, English endings such as `-isation` and `-ization` sound alike. If more than one saved phrase matches, even a disabled one, type the exact phrase instead. Direct audio streams have no local phrase lookup. Disabled or deleted phrases are ordinary requests. |
 | **SKILL-3** | Only a match adds the saved name and instructions to the user request for the selected AI. A skill grants no permissions. The AI is asked to show recipients and content before sending or sharing. Steps subject to review always ask during that conversation, even with **Never**. |
+| **SKILL-4** | Include the literal words `preview only` or `preview-only` anywhere in the instructions to block AI desktop actions for that conversation, including follow-ups. Use Stop to end the conversation. The AI can still read the shared screen. Other wording does not activate this restriction. |
+| **SKILL-5** | Picker selections preserve punctuation in names. Intent matching keeps word order and role words like “from” and “for”. “Check X on Y” can also match the two-word topic “Y X”. |
 
 [Skill storage and matching](app/skills.js) · [Bar and conversation routing](app/main.js)
 

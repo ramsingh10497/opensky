@@ -3248,10 +3248,14 @@ const privatePace = { slow: false };
 // A model can remember a skill on a follow-up. Keep review mandatory
 // for the lifetime of that conversation, even under Never.
 const skillSessions = new WeakSet();
+const previewSessions = new WeakSet();
 function expandSkill(client, text, options = request?.skill) {
   let choices;
   const prompt = skillPrompt(app.getPath("userData"), text, {
     ...options,
+    selected: ({ preview }) => {
+      if (preview || options?.preview) previewSessions.add(client);
+    },
     ambiguous: (triggers) => (choices = triggers),
   });
   if (choices) {
@@ -3265,7 +3269,11 @@ function expandSkill(client, text, options = request?.skill) {
   }
   if (!prompt) return text;
   skillSessions.add(client);
-  if (request) request.skill = { spoken: !!options?.spoken };
+  if (request)
+    request.skill = {
+      spoken: !!options?.spoken,
+      preview: previewSessions.has(client),
+    };
   return prompt;
 }
 function connect() {
@@ -3356,6 +3364,13 @@ function connect() {
         beforeNextStep = showStop();
     }, 600);
   }
+  // Both screen-bound tools and direct model actions belong to this client.
+  // A follow-up must not regain control while it can recall preview instructions.
+  async function modelAct(steps, localOnly, checkCapture) {
+    if (previewSessions.has(client))
+      throw Error("Preview only. Desktop actions are blocked.");
+    return act(steps, localOnly, checkCapture);
+  }
   const client = new Client(key, {
     prepare,
     tr: trace,
@@ -3438,7 +3453,7 @@ function connect() {
       bindScreen(frame, {
         display: left.pictures.includes(frame) ? left.display : shared(),
         guard,
-        act,
+        act: modelAct,
         shared,
         reviewing,
         reviewCount,
@@ -3462,7 +3477,7 @@ function connect() {
       numbers.clear();
     },
     act: async (steps, localOnly) => {
-      if (!localOnly) return act(steps);
+      if (!localOnly) return modelAct(steps);
       const token = epoch;
       await followScreen({ pointer: atPointer(steps) });
       if (token !== epoch) throw Error("Cancelled");

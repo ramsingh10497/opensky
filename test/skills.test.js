@@ -14,6 +14,39 @@ function profile(t) {
   return { directory, save, file: path.join(directory, "skills.json") };
 }
 
+test("intent keeps direction and roles", (t) => {
+  const { directory, save } = profile(t);
+  assert.ok(save("Replies | Draft reply from Alice for Bob | First").saved);
+  assert.equal(
+    skillPrompt(directory, "Draft reply from Bob for Alice"),
+    undefined,
+  );
+  assert.equal(
+    skillPrompt(directory, "Draft reply for Alice from Bob"),
+    undefined,
+  );
+  assert.match(
+    skillPrompt(directory, "Write reply from Alice for Bob"),
+    /First/,
+  );
+});
+
+test("picker preserves punctuation and literal name separators", (t) => {
+  const { directory, save } = profile(t);
+  for (const [i, name] of [
+    "Weekly",
+    "Weekly!",
+    'A-"B"_C?',
+    "Weekly.",
+  ].entries()) {
+    assert.ok(save(name + " | Report " + i + " | sample " + i).saved);
+    assert.match(
+      skillPrompt(directory, "@" + JSON.stringify(name)),
+      new RegExp("sample " + i),
+    );
+  }
+});
+
 test("restart loads the selected template and rules into a synthetic attendance review", (t) => {
   const { directory, save } = profile(t);
   const instructions =
