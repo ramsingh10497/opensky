@@ -713,6 +713,7 @@ const guard = new Guard({
   clicks: () => driver.clicks?.(),
   strokes: () => driver.strokes?.(),
   inFront: frontNow,
+  mouse: () => (ownPointer ? null : pointerAt),
   reviewMode,
   patchMatches,
   leftText,
@@ -2027,7 +2028,19 @@ function finish(message, kind = "done") {
   clearThinkingBar();
   const here =
     lesson || request === null || (!request && voice) || ranHere(request);
-  if (guard.doubtful || (here && guard.unverified)) {
+  // A scroll changes nothing, and the AI saw where it ended. So what it says about
+  // that stays, and the doubt goes below.
+  const answered =
+    !here &&
+    guard.doubtful &&
+    guard.reason === "scroll" &&
+    !guard.lost &&
+    message &&
+    !/^done[.!]?$/i.test(message);
+  if (answered) {
+    kind = "reply";
+    message += "\n\n" + unsure(tr, "scroll").text;
+  } else if (guard.doubtful || (here && guard.unverified)) {
     kind = "notice";
     // It held the rest back, because the keys would have gone somewhere else.
     if (here) request = null;
@@ -2077,8 +2090,11 @@ function finish(message, kind = "done") {
   }
 }
 // Only monitor physical input while a model is deciding what to do.
-const cursor = () =>
-  compositor ? driver.cursor() : screen.getCursorScreenPoint();
+let pointerAt = null;
+const cursor = async () =>
+  (pointerAt = compositor
+    ? await driver.cursor()
+    : screen.getCursorScreenPoint());
 // On a Mac and on Windows, Opensky has its own pointer, so people can keep
 // using their mouse. On Linux it still drives the only one there is. It waits
 // until that rests, and a hand on the mouse during a click takes over.
@@ -2857,6 +2873,15 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       await stays?.();
       checkCapture?.();
     };
+    // Where the shared pointer was in the picture that the AI saw. It goes there
+    // once more, so that the place can look as it did, and then to the target.
+    const putBack = async (place) => {
+      if (samePlace(await pointerRests(check), place)) return false;
+      await driver.move(compositor ? place : screen.dipToScreenPoint(place));
+      last = place;
+      watchPointer(place);
+      return true;
+    };
     // It arrives while the target is checked, and before any question.
     const p =
       s.x != null && (a === "move" || pointerInput) && gridPoint(bounds, s);
@@ -2866,6 +2891,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       : await guard.before(s, check, {
           requireReview: !!resolveStep || skillSessions.has(live),
           background,
+          putBack,
         });
     if (token !== epoch) throw Error("Cancelled");
     if (windowOnly.active && a === "click" && !before.pressed)
@@ -3565,6 +3591,8 @@ function connect() {
         await voiceHandoff;
         await rested();
       }
+      // The shared pointer, or what lights up under it, is in the picture.
+      if (!ownPointer) await cursor().catch(() => (pointerAt = null));
       if (token !== epoch || reviewing()) return "";
       const count = reviewCount();
       countInput();
