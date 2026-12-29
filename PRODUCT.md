@@ -14,7 +14,7 @@ This guide describes **Opensky 0.9.19**.
 - [What happens when you ask for something](#what-happens-when-you-ask-for-something)
 - Getting started: [Setup](#setup) · [Your AI](#your-ai) · [Permissions](#permissions)
 - Every day: [The bar](#the-bar) · [Voice](#voice) · [Built-in commands](#built-in-commands) · [Seeing the screen](#seeing-the-screen) · [Clicking and typing](#clicking-and-typing) · [Asking first](#asking-first) · [Stopping and taking over](#stopping-and-taking-over)
-- More ways to use it: [Pointing things out](#pointing-things-out) · [Numbers](#numbers) · [Workflows](#workflows) · [Screenshots and recordings](#screenshots-and-recordings) · [Command line](#command-line)
+- More ways to use it: [Pointing things out](#pointing-things-out) · [Numbers](#numbers) · [Workflows](#workflows) · [Skills](#skills) · [Screenshots and recordings](#screenshots-and-recordings) · [Command line](#command-line)
 - Around it: [Settings](#settings) · [Menus, shortcut and login](#menus-shortcut-and-login) · [When something is off](#when-something-is-off) · [Updates](#updates) · [Languages](#languages)
 - Behind it: [Privacy and data](#privacy-and-data) · [Windows, Mac and Linux](#windows-mac-and-linux) · [How the app is put together](#how-the-app-is-put-together) · [Testing and releasing](#testing-and-releasing)
 - [What isn’t done yet](#what-isnt-done-yet) · [Your first day](#your-first-day) · [Words we use](#words-we-use) · [Keeping this guide true](#keeping-this-guide-true)
@@ -859,6 +859,39 @@ A way to click by voice without describing anything. Say “Show numbers” and 
 
 **Code and tests.** [numbers.js](app/controls/numbers.js). Tests: [numbers](test/numbers.test.js).
 
+## Skills
+
+Open **Settings → Skills** and click **New skill**, or type `new skill` in the bar. Click any saved skill to edit it. **Cancel** returns to the normal bar without saving. Replace the line with a name, a phrase and instructions, separated by two vertical bars. Include any template in the instructions. For example, try this with sample data.
+
+```text
+Monthly review | Regularisation check | Check this month's attendance. Flag only days with a clock-in and no clock-out. Skip holidays and leave. Show dates, recipients and the draft for approval. To hr@example.invalid. Use “Please regularise the missing clock-outs on {dates}.” Wait for approval.
+```
+
+Press Enter to save or Escape to discard. In a fresh chat, type or say “Regularisation check” with local speech recognition on. The selected AI follows the instructions using the screen access you give it. Check its work before approving anything. Keep passwords and keys out of skills.
+
+Type `list skills` to see names, phrases and disabled skills. Use `edit skill Monthly review` to change any field. Use `disable skill Monthly review`, `enable skill Monthly review` or `delete skill Monthly review` to manage it.
+
+### Rules
+
+| Rule | What must stay true |
+| --- | --- |
+| **SKILL-1** | Management stays local. Settings reads only the names, phrases and enabled states. Cancel closes the editor. Invalid edits stay there. Names and phrases must each be unique, even when disabled. Editing keeps the enabled state. |
+| **SKILL-2** | Built-in commands take priority. Match a whole typed request or final local transcript, ignoring case, repeated spaces and final sentence punctuation. For speech only, English endings such as `-isation` and `-ization` sound alike. If more than one saved phrase matches, even a disabled one, type the exact phrase instead. Direct audio streams have no local phrase lookup. Disabled or deleted phrases are ordinary requests. |
+| **SKILL-3** | Only a match adds the saved name and instructions to the user request for the selected AI. A skill grants no permissions. The AI is asked to show recipients and content before sending or sharing. Steps subject to review always ask during that conversation, even with **Never**. |
+
+[Skill storage and matching](app/skills.js) · [Bar and conversation routing](app/main.js)
+
+### Screens
+
+<table><tr>
+<td><img src="design/screens/settings-skills.jpg" width="280" alt="Skills"><br><code>settings-skills</code></td>
+<td><img src="design/screens/settings-skills-error.jpg" width="280" alt="Skills unavailable"><br><code>settings-skills-error</code></td>
+</tr></table>
+
+Type `@` in the bar to see enabled skills. Continue typing to filter by name or trigger, then select a result. Selection inserts the skill mention. Press Enter to run it or Escape to close suggestions. When there is no match, choose **Create skill** to start an editable draft with those words, or **Use as prompt** to put them in the bar without the `@`. Press Enter to submit the prompt. A file-read error leaves your text in place.
+
+<table><tr><td><img src="design/screens/bar-skills.jpg" width="280" alt="Skill suggestions"><br><code>bar-skills</code></td><td><img src="design/screens/bar-skills-empty.jpg" width="280" alt="No matching skills"><br><code>bar-skills-empty</code></td><td><img src="design/screens/bar-skills-error.jpg" width="280" alt="Skills unavailable"><br><code>bar-skills-error</code></td></tr></table>
+
 ## Workflows
 
 For something you do every day. Save up to eight built-in commands under a name, then run them together. You can leave a gap for something that changes, such as what to search for.
@@ -1176,6 +1209,7 @@ Opensky keeps these in its own folder.
 | --- | --- |
 | `preferences.json` | Your settings and instructions as plain text, and your keys, encrypted. Changes are written to a private temporary file in the same folder, and flushed to the disk, before replacing the saved copy. A failed write or a power cut leaves the previous or the new settings intact. |
 | `workflows.json` | Your workflows, as plain text |
+| `skills.json` | Skill names, phrases, instructions and enabled states, as plain text |
 | `models/` | The private AI, if you downloaded it |
 | `connector/` | Codex and its desktop tool host for ChatGPT. If an older copy lacks the host, choose ChatGPT in setup to add it from the verified package. |
 | `gnome-session` | A token for the screen and remote control you let GNOME remember |

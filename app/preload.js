@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("sky", {
       [
         "voice",
         "settings",
+        "skillList",
         "set",
         "connect",
         "models",

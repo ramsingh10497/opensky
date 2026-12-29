@@ -129,6 +129,99 @@ module.exports = async function testReplay({ bar, driver, send, check }) {
     await check('said === "Workflow complete"');
     assert.deepEqual(scrolls, [-600, -600]);
     console.log("Learning stops for review and only saves an explicit edit");
+
+    const click = (selector) =>
+      bar.webContents.executeJavaScript(
+        "document.querySelector(" + JSON.stringify(selector) + ").click()",
+        true,
+      );
+    const skills = async () => {
+      await check('!$("gear").hidden');
+      await click("#gear");
+      await check('page==="main"');
+      await click('[data-page="skills"]');
+      await check('page==="skills" && !!$("settings").querySelector(".two")');
+    };
+    await skills();
+    await click("#settings .two .sec");
+    await check('!page && $("settings").hidden');
+    await skills();
+    await click("#settings .two .pri");
+    await check('lesson?.skill && !$("stop").hidden');
+    const skill =
+      "Monthly | Regularisation check | Show the draft for approval.";
+    await send(skill);
+    await check(
+      'said === "Saved skill · Monthly" && !input.value && $("stop").hidden',
+    );
+    const run = (code) => bar.webContents.executeJavaScript(code, true);
+    await check('mode === "idle"');
+    await run(
+      'input.value="@mon";input.dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await check(
+      '$("sheet").dataset.kind === "skills" && $("sheet").innerText.includes("Monthly")',
+    );
+    await click("#sheet .ln");
+    await check('input.value === \'@"Monthly"\' && $("sheet").hidden');
+    await run(
+      'input.value="@missing";input.dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await check(
+      '$("sheet").dataset.kind === "skills" && $("sheet").innerText.includes("No matching skills")',
+    );
+    await click("#sheet .two .sec");
+    await check('input.value === "missing" && $("sheet").hidden');
+    await run(
+      'input.value="@fresh idea";input.dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await check(
+      '$("sheet").dataset.kind === "skills" && !!$("sheet").querySelector(".two .pri")',
+    );
+    await click("#sheet .two .pri");
+    await check('lesson?.skill && input.value.startsWith("fresh idea | ")');
+    await click("#stop");
+    await check("!lesson && !input.value");
+    await run(
+      'input.value="@missing";input.dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await check('$("sheet").dataset.kind === "skills"');
+    await run(
+      'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))',
+    );
+    await check('$("sheet").hidden');
+    await run(
+      'input.value="";input.dispatchEvent(new Event("input",{bubbles:true}))',
+    );
+    await skills();
+    await check('!!$("settings").querySelector(".ln")');
+    await click("#settings .ln");
+    await check('$("stop").textContent === "Cancel" && lesson?.skill');
+    await click("#stop");
+    await check(
+      '!lesson && !input.value && $("sheet").hidden && $("stop").hidden',
+    );
+    await skills();
+    await check('!!$("settings").querySelector(".ln")');
+    await click("#settings .ln");
+    await check("input.value === " + JSON.stringify(skill));
+    await send(skill.replace("draft", "report"));
+    await check('said === "Saved skill · Monthly" && !lesson');
+    await send("disable skill Monthly");
+    await check('said === "Disabled skill · Monthly"');
+    await send("enable skill Monthly");
+    await check('said === "Enabled skill · Monthly"');
+    await send("delete skill Monthly");
+    await check('said === "Deleted skill · Monthly"');
+    assert.deepEqual(
+      JSON.parse(
+        fs.readFileSync(path.join(app.getPath("userData"), "skills.json")),
+      ),
+      [],
+    );
+    console.log(
+      "Local skills can be created, edited, disabled, enabled and deleted in the bar",
+    );
   } finally {
     driver.scroll = original.scroll;
     driver.move = original.move;

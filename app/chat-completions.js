@@ -166,6 +166,9 @@ class ChatCompletions {
           return;
         }
         if (turn.signal.aborted) return;
+        const resolved = this.skill?.(text);
+        if (resolved?.reply) return this.done(resolved.reply);
+        text = resolved ?? text;
         audio = null;
       }
       // “I meant green” about unfinished work asks for that work, not an answer.

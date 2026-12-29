@@ -338,6 +338,11 @@ class LocalVision {
         return;
       }
       if (signal.aborted) return;
+      if (audio) {
+        const resolved = this.skill?.(text);
+        if (resolved?.reply) return this.done(resolved.reply);
+        text = resolved ?? text;
+      }
       const target = pointTarget(text, this.language, 160)?.label;
       const { studio } = this;
       const dialogue =

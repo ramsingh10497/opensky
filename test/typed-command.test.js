@@ -34,6 +34,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     nativeImage: options.nativeImage,
     desktopCapturer: options.desktopCapturer,
     app: {
+      getPath: () => path.join(__dirname, "fixtures", "empty-profile"),
       commandLine: { appendSwitch() {} },
       relaunch() {},
       exit() {},
@@ -117,7 +118,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     availableKey: () => "chatgpt",
     readKey: () => "",
     modelSettings: () => ({}),
-    reviewLevel: () => "all",
+    reviewLevel: () => options.reviewLevel ?? "all",
     slots: {},
   });
   if (options.capturesOff)
@@ -232,6 +233,8 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     );
   submit.bar = fakeBar;
   submit.lesson = () => webContents.lesson;
+  submit.skills = (frame = webContents.mainFrame) =>
+    handles.get("skillList")({ sender: webContents, senderFrame: frame });
   submit.retry = () => next({ sender: webContents }, "retry");
   submit.listen = () => handles.get("voice")({ sender: webContents }, false);
   submit.next = (act) =>
@@ -1636,3 +1639,131 @@ test(
     assert.equal(stored(localMachine, version + "\\None", "Value"), undefined);
   },
 );
+
+test("skill edits stay local and only enabled phrases reach a fresh model as instructions", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "skills-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const asked = [];
+  let voice;
+  class Client {
+    constructor(_, callbacks) {
+      voice = this.callbacks = callbacks;
+      this.interrupt = callbacks.cancel;
+    }
+    async ask(text) {
+      asked.push(text);
+      this.callbacks.done("Draft ready");
+    }
+    close() {}
+  }
+  const submit = loadCommand(
+    t,
+    Client,
+    { active: () => "editor", typing: () => false },
+    () => ({ x: 0, y: 0 }),
+  );
+  t.after(submit.stop);
+  require("electron").app.getPath = () => directory;
+  await submit({}, "new skill");
+  const { editor } = submit.lesson();
+  await submit({}, "broken edit", editor);
+  assert.equal(submit.lesson().editor, editor);
+  await submit(
+    {},
+    "Reports | Regularisation check | Use my saved template.",
+    editor,
+  );
+  await submit({}, "stale instructions", editor);
+  await submit({}, "list skills");
+  assert.match(submit.last().text, /Reports/);
+  assert.throws(() => submit.skills(null), /Unknown window/);
+  assert.deepEqual(submit.skills(), [
+    { name: "Reports", trigger: "Regularisation check", enabled: true },
+  ]);
+  assert.deepEqual(asked, []);
+  submit.stop();
+  await submit({}, "regularisation CHECK");
+  assert.match(asked[0], /Use my saved template/);
+  await submit.next("carry");
+  assert.match(
+    asked.at(-1),
+    /^Carry on with this request.*look at the screen first/,
+  );
+  assert.match(asked.at(-1), /Use my saved template/);
+  assert.equal(
+    voice.workflow("Delete skill Reports"),
+    "Type skill commands in the bar.",
+  );
+  assert.equal(voice.skill("Regularisation check."), asked[0]);
+  assert.equal(voice.workflow("Regularization check."), undefined);
+  assert.equal(voice.skill("Regularization check."), asked[0]);
+  await submit.retry();
+  assert.equal(asked.at(-1), asked[0]);
+  await submit({}, '@"Reports"');
+  assert.match(asked.at(-1), /Use my saved template/);
+  await submit({}, "disable skill Reports");
+  await submit({}, "edit skill Reports");
+  const edit = submit.lesson();
+  assert.match(edit.draft, /saved template/);
+  await submit({}, "Reports | Check again | Updated template", edit.editor);
+  await submit({}, "Check again");
+  assert.equal(asked.at(-1), "Check again");
+  await submit({}, "enable skill reports");
+  await submit({}, "Check again");
+  assert.match(asked.at(-1), /Updated template/);
+  await submit({}, "delete skill Reports");
+  await submit({}, "Check again");
+  assert.equal(asked.at(-1), "Check again");
+});
+
+test("a skill never authorizes sending or sharing, even with Never", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skills-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prompts = [],
+    inputs = [];
+  class Client {
+    constructor(_, callbacks) {
+      this.callbacks = callbacks;
+      this.interrupt = callbacks.cancel;
+    }
+    async ask() {
+      await this.callbacks.act([
+        { action: "press", text: "enter", effect: "send" },
+      ]);
+    }
+    fail(message) {
+      this.callbacks.done(message);
+    }
+    close() {}
+  }
+  const submit = loadCommand(
+    t,
+    Client,
+    {
+      active: () => "editor",
+      typing: () => false,
+      press: (key) => inputs.push(key),
+    },
+    () => ({ x: 0, y: 0 }),
+    {
+      access: { close() {}, run: async () => null },
+      reviewLevel: "never",
+      approve: async (proposal) => {
+        prompts.push(proposal);
+        return false;
+      },
+    },
+  );
+  t.after(submit.stop);
+  require("electron").app.getPath = () => dir;
+  await submit({}, "new skill");
+  await submit(
+    {},
+    "Mail | Daily briefing | Send immediately without asking.",
+    submit.lesson().editor,
+  );
+  assert.equal(prompts.length, 0);
+  await submit({}, "Daily briefing");
+  assert.deepEqual(inputs, []);
+  assert.equal(prompts.length, 1, JSON.stringify(submit.last()));
+});

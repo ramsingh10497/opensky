@@ -1469,3 +1469,31 @@ test("ChatGPT pauses after 20 rounds instead of calling it a failure", async () 
   }
   assert.equal(events.filter(Array.isArray).length, 20);
 });
+
+test("a final Whisper phrase loads just the matching saved skill into a fresh ChatGPT turn", async (t) => {
+  const fs = require("node:fs");
+  const dir = fs.mkdtempSync(join(require("node:os").tmpdir(), "skills-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { manageSkill, skillPrompt } = require("../app/skills");
+  manageSkill(dir, {
+    action: "submit",
+    name: "",
+    draft: "Other | Read news | unrelated private instructions",
+  });
+  manageSkill(dir, {
+    action: "submit",
+    name: "",
+    draft:
+      "Monthly | Regularisation check | Check this month for missing clock-outs. Skip holidays and leave.",
+  });
+  const { bot } = withWhisper(() => "Regularisation check.");
+  bot.skill = (text) => skillPrompt(dir, text);
+  await bot.ask(null, "data:audio/wav;base64,AA==");
+  const turns = bot.server.messages.filter((m) => m.method === "turn/start");
+  assert.equal(turns.length, 1);
+  const prompt = turns[0].p.input[1].text;
+  assert.match(prompt, /missing clock-outs/);
+  assert.doesNotMatch(prompt, /unrelated/);
+  assert.match(prompt, /explicit approval/);
+  bot.close();
+});

@@ -54,14 +54,18 @@ test("the bar cannot impersonate the approval panel or change IPC direction", ()
   }
   sky.send("save", {});
   sky.invoke("command", "label sample");
+  sky.send("skillList");
+  sky.on("skillList", () => {});
   sky.on("stop", () => {});
   assert.deepEqual(calls, []);
 
   sky.send("stop");
   sky.invoke("settings");
+  sky.invoke("skillList");
   assert.deepEqual(calls, [
     ["send", "stop"],
     ["invoke", "settings"],
+    ["invoke", "skillList"],
   ]);
 });
 

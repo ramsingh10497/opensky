@@ -169,6 +169,7 @@ Stop works from every state and goes straight to Idle.
 | --- | --- | --- | --- |
 | Idle | It opens and listening is off, or Stop was pressed. Pointing at it reveals Settings without moving the microphone | The shortcut or Escape hides it | `bar` |
 | Typing | Someone types | They press Return or Escape | `bar-typing` |
+| Skill suggestions | Type `@` and letters to filter enabled skills. | Select a skill to insert its mention. With no match, create a draft or use the text as a prompt. Escape closes suggestions. If loading fails, keep the text and show the error. | `bar-skills`, `bar-skills-empty`, `bar-skills-error` |
 | Listening | The bar opens, or the microphone is pressed. Never in the tray or at login | They stop talking for a moment, or start typing | `bar-listening` |
 | Didn’t catch that | Nothing useful was heard | They press the microphone or type | `bar-missed` |
 | Working | There’s something to do. The bar steps aside for the picture and brings Stop back during longer waits | It finishes, asks or is stopped | `bar-working`, `bar-pointer` |
@@ -176,6 +177,7 @@ Stop works from every state and goes straight to Idle.
 | Recording | They asked to record | Time’s up or Stop | `bar-recording` |
 | Done | It worked and there’s nothing to say | After 2 seconds | `bar-done` |
 | Reply | There’s an answer | They ask again or choose **Close** to clear the finished reply and hide the bar | `bar-reply`, `bar-long` |
+| Manage skills | Open **Settings → Skills** and choose **New skill** or a saved skill. Cancel returns to the bar, including after a read error. Or type `new skill` or `edit skill` and its name. The bar opens the local editor. | Enter saves a valid edit. Errors leave the draft open. Cancel or Escape discards it. Use `list skills` to find names for enable, disable and delete. | `settings-skills`, `settings-skills-error`, `bar-typing`, `bar-reply`, `bar-done` |
 | Learn a workflow | They type `learn workflow` with a name. The bar shows the step count and Stop. | `review workflow` shows the proposed steps below an editable command. Enter saves it. An invalid edit stays in the bar. Stop, Escape or `cancel workflow` discards it. | `bar-typing`, `bar-reply`, `bar-done` |
 
 ### Asking first
@@ -243,7 +245,7 @@ Settings opens inside the bar, one page at a time. The × on every page closes i
 
 | Page | Contains | Screen |
 | --- | --- | --- |
-| Settings | Eight rows, each with its current value | `settings`, `win-settings` |
+| Settings | Choose a row to open its settings | `settings`, `win-settings` |
 | Your AI | The account, the model, speed on ChatGPT plans, live conversation where it exists. On a local server, **More models** lists and searches without loading any model. Switching checks only the new choice and keeps the previous model on failure | `settings-ai`, `settings-ai-google` |
 | Switch AI | Offers the four setup options. Back on any of them shows all four, and **Keep** there closes setup. If an OpenRouter environment key is available, choosing its row checks the key before switching. The old AI stays connected until the new one works | `settings-switch` |
 | Voice | On or off, language, listen when opened. With ChatGPT, whether speech becomes text on this computer. If that’s off and the model can’t hear, the page says so and offers another model. With any other AI, one line says who hears you | `settings-voice`, `settings-voice-chatgpt`, `settings-voice-deaf`, `settings-voice-google` |

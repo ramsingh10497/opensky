@@ -4246,7 +4246,7 @@
       const PAGES = {
         main() {
           const bad = off("mic") || off("ctl") || off("scr");
-          return `<div class="glass sheet">${bar("idle", "", { close: "idle" })}<div class="set in">${link("Your AI", S.ai + ", " + plain(S.model), "", 'data-pg="ai"')}${link("Voice", !S.voice ? "Off" : S.live || (S.ai === "ChatGPT" && S.set.away) ? "Heard by " + S.ai : "Turned into text on " + here(), "", 'data-pg="voice"')}${link("Ask before", ["Moving, sending, buying, deleting", "Every click and keystroke", "Never asks"][S.set.ask || 0], "", 'data-pg="ask"')}${link("Access", bad ? '<span style="color:var(--color-warn)">Something is off</span>' : "Everything is on", "", 'data-pg="access"')}${link("Shortcut", S.set.keys || keyName(), "", 'data-pg="keys"')}${line(
+          return `<div class="glass sheet">${bar("idle", "", { close: "idle" })}<div class="set in">${link("Your AI", S.ai + ", " + plain(S.model), "", 'data-pg="ai"')}${link("Voice", !S.voice ? "Off" : S.live || (S.ai === "ChatGPT" && S.set.away) ? "Heard by " + S.ai : "Turned into text on " + here(), "", 'data-pg="voice"')}${link("Skills", "Create or edit a skill", "", 'data-pg="skills"')}${link("Ask before", ["Moving, sending, buying, deleting", "Every click and keystroke", "Never asks"][S.set.ask || 0], "", 'data-pg="ask"')}${link("Access", bad ? '<span style="color:var(--color-warn)">Something is off</span>' : "Everything is on", "", 'data-pg="access"')}${link("Shortcut", S.set.keys || keyName(), "", 'data-pg="keys"')}${line(
             "Show Opensky in",
             "",
             `<span class="where" role="group" aria-label="Show Opensky in">${[
@@ -4457,6 +4457,18 @@
                 "",
               )}</div><p class="tip">These happen right away, without your AI.</p>`,
             "more",
+          );
+        },
+        skills() {
+          return page(
+            "Skills",
+            `${link("Monthly review", "Regularisation check", "", 'data-m="idle"')}<div class="two">${b1("Cancel", 'data-m="idle"')}${b2("New skill", 'data-m="idle"')}</div>`,
+          );
+        },
+        skillError() {
+          return page(
+            "Skills",
+            `<p class="tip">Couldn’t read saved skills. Check skills.json.</p><div class="two">${b1("Cancel", 'data-m="idle"')}</div>`,
           );
         },
         inst() {
@@ -5758,6 +5770,51 @@
               },
             ],
             [
+              "bar-skills",
+              "Skill suggestions",
+              "Choose an enabled skill or keep typing.",
+              () => {
+                mode("idle");
+                dock(
+                  sheet(
+                    bar("idle"),
+                    link("Notepad note", "@notepad-note", "", 'data-m="idle"'),
+                  ),
+                );
+                $(".ask1").value = "@note";
+              },
+            ],
+            [
+              "bar-skills-empty",
+              "No matching skills",
+              "Keep typing or press Escape to close suggestions.",
+              () => {
+                mode("idle");
+                dock(
+                  sheet(
+                    bar("idle"),
+                    `<p class="tip">No matching skills.</p><div class="two">${b1("Use as prompt", 'data-m="idle"')}${b2("Create skill", 'data-m="idle"')}</div>`,
+                  ),
+                );
+                $(".ask1").value = "@unknown";
+              },
+            ],
+            [
+              "bar-skills-error",
+              "Skills unavailable",
+              "Close suggestions and try again.",
+              () => {
+                mode("idle");
+                dock(
+                  sheet(
+                    bar("idle"),
+                    '<p class="tip">Couldn’t read saved skills. Check skills.json.</p>',
+                  ),
+                );
+                $(".ask1").value = "@note";
+              },
+            ],
+            [
               "bar-listening",
               "Listening",
               "The ridge follows the voice.",
@@ -5899,7 +5956,7 @@
             [
               "settings",
               "Settings",
-              "Eight rows. Each says its current value.",
+              "Choose a row to open its settings.",
               () => sett("main"),
             ],
             [
@@ -6019,6 +6076,18 @@
               "Names the app that has it.",
               () => sett("keystaken"),
               "mac",
+            ],
+            [
+              "settings-skills",
+              "Skills",
+              "Choose a saved skill to edit or create a new one.",
+              () => sett("skills"),
+            ],
+            [
+              "settings-skills-error",
+              "Skills unavailable",
+              "Cancel returns to the bar without changing the file.",
+              () => sett("skillError"),
             ],
             [
               "settings-more",

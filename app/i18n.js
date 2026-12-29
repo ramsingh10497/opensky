@@ -21,6 +21,43 @@ const korean = {
     "페이지를 열 수 없습니다. 사이트의 최종 https:// 주소를 확인하세요.",
   "Learning · {count}/8": "학습 중 · {count}/8",
   "Saved {workflow}": "{workflow} 저장됨",
+  Skills: "스킬",
+  "Create or edit a skill": "스킬 만들기 또는 편집",
+  "New skill": "새 스킬",
+  "Edit skill…": "스킬 편집…",
+  "Type skill commands in the bar.": "입력창에 스킬 명령을 입력하세요.",
+  "Couldn’t read saved skills. Check skills.json.":
+    "스킬을 읽지 못했어요. skills.json을 확인하세요.",
+  "Couldn’t save skills. Check the data folder.":
+    "스킬을 저장하지 못했어요. 데이터 폴더를 확인하세요.",
+  " (disabled)": " (꺼짐)",
+  "Which skill? Type its exact trigger phrase.":
+    "어떤 스킬인가요? 실행 문구를 정확히 입력하세요.",
+  "Use as prompt": "프롬프트로 사용",
+  "Create skill": "스킬 만들기",
+  "No matching skills.": "일치하는 스킬이 없어요.",
+  "No saved skills.": "저장한 스킬이 없어요.",
+  "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
+    "“new skill”을 입력하거나 edit skill, disable skill, enable skill, delete skill 뒤에 이름을 입력하세요.",
+  "Check the name with “list skills”.": "“list skills”로 이름을 확인하세요.",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
+    "이름, 실행 문구, 지침을 |로 구분하세요. Enter로 저장하고 Esc로 취소하세요. 실행하면 AI에 지침이 전달돼요.",
+  "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
+    "이름 | 문구 | 지침 형식으로 각각 64자, 120자, 8,000자까지 입력하세요.",
+  "Choose a phrase that isn’t a built-in command or an approval.":
+    "기본 명령어나 승인 문구가 아닌 문구를 선택하세요.",
+  "Choose a different name or trigger phrase. One is already in use.":
+    "이름이나 실행 문구가 이미 사용 중이에요. 다른 값을 입력하세요.",
+  "That skill is gone. Press Escape and start again.":
+    "스킬이 삭제됐어요. Esc를 누르고 다시 시작하세요.",
+  "Delete a skill first. You can save up to 64.":
+    "먼저 스킬을 삭제하세요. 최대 64개까지 저장할 수 있어요.",
+  "Type “list skills” to see names and commands.":
+    "“list skills”로 이름과 명령을 확인하세요.",
+  "Saved skill": "스킬 저장됨",
+  "Enabled skill": "스킬 켜짐",
+  "Disabled skill": "스킬 꺼짐",
+  "Deleted skill": "스킬 삭제됨",
   "Edit workflow…": "워크플로 편집…",
   "Draft discarded. Use up to eight supported steps.":
     "초안을 삭제했습니다. 지원되는 단계만 최대 8개 사용하세요.",
@@ -1130,6 +1167,43 @@ const simplifiedChinese = {
     "无法打开此页面。请检查网站的最终 https:// 地址。",
   "Learning · {count}/8": "学习中 · {count}/8",
   "Saved {workflow}": "已保存 {workflow}",
+  Skills: "技能",
+  "Create or edit a skill": "创建或编辑技能",
+  "New skill": "新建技能",
+  "Edit skill…": "编辑技能…",
+  "Type skill commands in the bar.": "请在输入栏键入技能命令。",
+  "Couldn’t read saved skills. Check skills.json.":
+    "无法读取已保存的技能。请检查 skills.json。",
+  "Couldn’t save skills. Check the data folder.":
+    "无法保存技能。请检查数据文件夹。",
+  " (disabled)": "（已停用）",
+  "Which skill? Type its exact trigger phrase.":
+    "要用哪个技能？请输入完整的触发短语。",
+  "Use as prompt": "用作提示",
+  "Create skill": "创建技能",
+  "No matching skills.": "没有匹配的技能。",
+  "No saved skills.": "没有已保存的技能。",
+  "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
+    "输入“new skill”，或输入 edit skill、disable skill、enable skill 或 delete skill，后接名称。",
+  "Check the name with “list skills”.": "用“list skills”检查名称。",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
+    "用 | 分隔名称、触发短语和指令。按回车保存，按 Esc 取消。触发后会将指令发送给你的 AI。",
+  "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
+    "请输入名称 | 短语 | 指令，分别限 64、120 和 8,000 个字符。",
+  "Choose a phrase that isn’t a built-in command or an approval.":
+    "请避开内置命令和批准用语。",
+  "Choose a different name or trigger phrase. One is already in use.":
+    "名称或触发短语已被使用，请换一个。",
+  "That skill is gone. Press Escape and start again.":
+    "技能已删除。请按 Esc 重新开始。",
+  "Delete a skill first. You can save up to 64.":
+    "请先删除一个技能。最多可保存 64 个。",
+  "Type “list skills” to see names and commands.":
+    "输入“list skills”查看名称和命令。",
+  "Saved skill": "技能已保存",
+  "Enabled skill": "技能已启用",
+  "Disabled skill": "技能已停用",
+  "Deleted skill": "技能已删除",
   "Edit workflow…": "编辑工作流…",
   "Draft discarded. Use up to eight supported steps.":
     "已丢弃草稿。请使用最多八个支持的步骤。",
@@ -2190,6 +2264,43 @@ const traditionalChinese = {
     "無法開啟此頁面。請檢查網站的最終 https:// 網址。",
   "Learning · {count}/8": "學習中 · {count}/8",
   "Saved {workflow}": "已儲存 {workflow}",
+  Skills: "技能",
+  "Create or edit a skill": "建立或編輯技能",
+  "New skill": "新增技能",
+  "Edit skill…": "編輯技能…",
+  "Type skill commands in the bar.": "請在輸入列鍵入技能指令。",
+  "Couldn’t read saved skills. Check skills.json.":
+    "無法讀取已儲存的技能。請檢查 skills.json。",
+  "Couldn’t save skills. Check the data folder.":
+    "無法儲存技能。請檢查資料夾。",
+  " (disabled)": "（已停用）",
+  "Which skill? Type its exact trigger phrase.":
+    "要用哪個技能？請輸入完整的觸發片語。",
+  "Use as prompt": "作為提示",
+  "Create skill": "建立技能",
+  "No matching skills.": "沒有符合的技能。",
+  "No saved skills.": "沒有已儲存的技能。",
+  "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
+    "輸入「new skill」，或輸入 edit skill、disable skill、enable skill 或 delete skill，後接名稱。",
+  "Check the name with “list skills”.": "用「list skills」檢查名稱。",
+  "Enter a name, trigger phrase and instructions separated by |. Enter saves. Escape cancels. Using the phrase shares the instructions with your AI.":
+    "用 | 分隔名稱、觸發片語和指示。按 Enter 儲存，按 Esc 取消。觸發後會將指示傳給你的 AI。",
+  "Use name | phrase | instructions. The limits are 64, 120 and 8,000 characters.":
+    "請輸入名稱 | 片語 | 指示，分別限 64、120 和 8,000 個字元。",
+  "Choose a phrase that isn’t a built-in command or an approval.":
+    "請避開內建指令和核准用語。",
+  "Choose a different name or trigger phrase. One is already in use.":
+    "名稱或觸發片語已被使用，請換一個。",
+  "That skill is gone. Press Escape and start again.":
+    "技能已刪除。請按 Esc 重新開始。",
+  "Delete a skill first. You can save up to 64.":
+    "請先刪除一個技能。最多可儲存 64 個。",
+  "Type “list skills” to see names and commands.":
+    "輸入「list skills」查看名稱和指令。",
+  "Saved skill": "技能已儲存",
+  "Enabled skill": "技能已啟用",
+  "Disabled skill": "技能已停用",
+  "Deleted skill": "技能已刪除",
   "Edit workflow…": "編輯工作流程…",
   "Draft discarded. Use up to eight supported steps.":
     "已捨棄草稿。請使用最多八個支援的步驟。",

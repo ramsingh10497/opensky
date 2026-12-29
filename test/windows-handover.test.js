@@ -152,6 +152,8 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   const mocks = {
     electron: {
       app: {
+        getPath: () =>
+          require("node:path").join(__dirname, "fixtures", "empty-profile"),
         commandLine: { appendSwitch() {} },
         requestSingleInstanceLock: () => false,
         quit() {},

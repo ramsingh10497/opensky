@@ -161,6 +161,12 @@ const { platformAccess } = require("./controls/platform");
 const { clickPatch, pointTarget } = require("./controls/map");
 const { closeLabelWorker } = require("./pointing");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
+const {
+  skillCommand,
+  manageSkill,
+  skillPrompt,
+  skillList,
+} = require("./skills");
 const { learningCommand, WorkflowLesson } = require("./workflow-learning");
 const {
   approve,
@@ -1019,6 +1025,10 @@ function handle(name, fn) {
     return fn(...args);
   });
 }
+setupHandler("skillList", (event) => {
+  if (!fromBar(event)) throw Error("Unknown window.");
+  return skillList(app.getPath("userData"));
+});
 setupHandler("set", (event, name, value) => {
   if (
     !ours(event) ||
@@ -2854,7 +2864,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     const before = localOnly
       ? {}
       : await guard.before(s, check, {
-          requireReview: !!resolveStep,
+          requireReview: !!resolveStep || skillSessions.has(live),
           background,
         });
     if (token !== epoch) throw Error("Cancelled");
@@ -3235,6 +3245,29 @@ function configured() {
 // Whether the private AI needs long for a picture on this computer. It stays
 // true when the connection closes and opens again.
 const privatePace = { slow: false };
+// A model can remember a skill on a follow-up. Keep review mandatory
+// for the lifetime of that conversation, even under Never.
+const skillSessions = new WeakSet();
+function expandSkill(client, text, options = request?.skill) {
+  let choices;
+  const prompt = skillPrompt(app.getPath("userData"), text, {
+    ...options,
+    ambiguous: (triggers) => (choices = triggers),
+  });
+  if (choices) {
+    request = null;
+    return {
+      reply:
+        tr("Which skill? Type its exact trigger phrase.") +
+        "\n" +
+        choices.join("\n"),
+    };
+  }
+  if (!prompt) return text;
+  skillSessions.add(client);
+  if (request) request.skill = { spoken: !!options?.spoken };
+  return prompt;
+}
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   if (!configured())
@@ -3349,6 +3382,7 @@ function connect() {
     language: languageCode(config.language),
     preferences: [
       languageInstructions(config.language),
+      "Opensky has local Skills in Settings > Skills. Users can type or say What skills do I have, a trigger phrase, or Run my skill followed by its name with local transcription. Only Opensky loads saved instructions. Never claim access to other skills or that you saved one.",
       config.preferences,
       windowOnly.active &&
         "Only the selected window is shared. Use single native buttons at their centers, plain text or navigation keys. Use Page Up and Page Down to scroll. No global shortcuts, pointer gestures, app launches, clipboard or recording.",
@@ -3358,12 +3392,27 @@ function connect() {
     cancel,
     working: () => busy,
     shortcuts,
+    skill: (text) => expandSkill(client, text, { spoken: true }),
     // Only current, final local transcripts reach this hook. Consume Stop
     // before remembering a request, running a workflow or taking a picture.
     workflow: (text) => {
       if (spokenStop(text)) {
         stop();
         return tr("Stopped");
+      }
+      const skill = skillCommand(text);
+      if (skill) {
+        if (skill.action === "list") {
+          request = null;
+          return manageSkill(
+            app.getPath("userData"),
+            skill,
+            config.language,
+            tr,
+          ).message;
+        }
+        request = null;
+        return tr("Type skill commands in the bar.");
       }
       if (learningCommand(text)) {
         request = null;
@@ -3921,10 +3970,49 @@ async function saveLesson(input, current) {
     );
   }
 }
+function handleSkill(command) {
+  if (busy || reviewing()) return true;
+  const editing = lesson?.skill;
+  if (!editing) stop();
+  request = null;
+  try {
+    const result = manageSkill(
+      app.getPath("userData"),
+      command,
+      config.language,
+      tr,
+    );
+    if (result.draft !== undefined) {
+      lesson = {
+        editor: ++editorSequence,
+        skill: true,
+        name: command.action === "edit" ? command.name : "",
+      };
+      end("reply", result.message);
+      ui("lesson", { draft: result.draft, editor: lesson.editor, skill: true });
+    } else {
+      if (editing && !result.retry) forgetLesson();
+      end(result.saved ? "done" : "reply", result.message);
+    }
+  } catch (error) {
+    end("reply", tr(error.message));
+  }
+  return true;
+}
 function manageLearning(input, editor) {
   // An edit in flight during Stop must never become a new task or a
   // submission for another draft, even if the entire prefix was deleted.
   if (editor !== lesson?.editor || lesson?.saving) return true;
+  if (lesson?.skill)
+    return handleSkill({ action: "submit", name: lesson.name, draft: input });
+  const skill = skillCommand(input);
+  if (skill && !lesson?.editor) {
+    if (lesson) {
+      end("note", tr("Type “review workflow” or “cancel workflow” first."));
+      return true;
+    }
+    return handleSkill(skill);
+  }
   const command = learningCommand(input);
   if (!command && !lesson) return false;
   if (command?.action === "cancel") {
@@ -4095,15 +4183,16 @@ ipcMain.on("next", (event, act, updateRequest) => {
     number !== undefined ||
     shortcuts.match(text, config.language) ||
     isWorkflow(text);
+  const carry = act === "carry" && !local;
   return run(
-    act === "retry" || local
-      ? text
-      : "Carry on with this request. Part of it may already be done, so look at the screen first: " +
-          text,
+    carry && !request.skill ? continuation + text : text,
     number,
+    carry && !!request.skill,
   );
 });
-async function run(input, command) {
+const continuation =
+  "Carry on with this request. Part of it may already be done, so look at the screen first: ";
+async function run(input, command, resumeSkill = false) {
   if (desktopCommand(input))
     return end("note", tr("Type computer commands in the bar."));
   if (windowOnly.active && !windowOnly.pin) {
@@ -4213,7 +4302,9 @@ async function run(input, command) {
       }
       const client = connect();
       waiting = true;
-      const request = client.ask(input);
+      const prompt = expandSkill(client, input);
+      if (prompt.reply) return finish(prompt.reply, "reply");
+      const request = client.ask(resumeSkill ? continuation + prompt : prompt);
       // Realtime starts its own epoch synchronously inside ask().
       const requestEpoch = epoch;
       await request.catch((e) => {

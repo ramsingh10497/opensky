@@ -241,6 +241,8 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 ## Where keys and settings live
 
+- Opensky stores skills in plain text in `skills.json` in the same user data directory as preferences. It uses the same temporary file and replacement procedure. Keep secrets out of skills. Saving a skill does not send it anywhere. Triggering one adds its name and instructions to the request for your selected AI, which can retain them in conversation history. Deleting a skill removes the local definition. Only local transcription can match spoken skills. Direct audio still goes to the selected service. Skill conversations keep mandatory review for clicks, typing and other reviewable actions.
+
 - Opensky ships without provider keys. It encrypts saved keys with Electron’s `safeStorage`. On Linux, it won’t save a key if the only available backend is `basic_text`. You can also use [environment variables](README.md#choose-a-connection). A key you enter in Opensky while such a variable is set replaces it for that service. The preferences file remembers for which service, not which key.
 - On startup, Opensky keeps its provider credentials in the main process and removes variables ending in `_API_KEY` from the environment it passes to other apps. This leaves your shell unchanged. If an app needs its own key, launch it separately.
 - Both OpenRouter connections use the same key. Removing it affects both. TrustedRouter, Vercel AI Gateway, DeepSeek, Google and OpenAI each have their own key.

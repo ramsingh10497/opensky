@@ -216,6 +216,7 @@ const pages = {
               : tr("Turned into text on {computer}", { computer: here() }),
         { warn: prefs.voice && prefs.deaf },
       ),
+      section("skills", tr("Skills"), tr("Create or edit a skill")),
       section("ask", tr("Ask before"), tr(askNames[prefs.reviewMode])),
       section(
         "access",
@@ -255,6 +256,37 @@ const pages = {
         value: tr("Version {version}", { version: prefs.version }),
       }),
     ];
+  },
+  skills() {
+    const list = h("div");
+    const edit = (command) => {
+      closeSettings();
+      sky.send("command", command);
+    };
+    const cancel = btn("sec", tr("Cancel"), closeSettings);
+    const create = btn("pri", tr("New skill"), () => edit("new skill"));
+    sky
+      .invoke("skillList")
+      .then((skills) => {
+        if (!list.isConnected) return;
+        list.replaceChildren(
+          ...(skills.length
+            ? skills.map(({ name, trigger, enabled }) =>
+                opens(name, trigger + (enabled ? "" : tr(" (disabled)")), () =>
+                  edit("edit skill " + name),
+                ),
+              )
+            : [tip(tr("No saved skills."))]),
+        );
+      })
+      .catch(() => {
+        if (!list.isConnected) return;
+        list.replaceChildren(
+          tip(tr("Couldn’t read saved skills. Check skills.json.")),
+        );
+        create.remove();
+      });
+    return [list, two(cancel, create)];
   },
   ai() {
     const service = serviceFor(prefs.provider);
@@ -736,6 +768,7 @@ const pages = {
   },
 };
 const titles = {
+  skills: ["Skills", "main"],
   ai: ["Your AI", "main"],
   models: ["More models", "ai"],
   switch: ["Switch AI", "ai"],
@@ -947,7 +980,7 @@ function applyPrefs(next) {
   if (
     !page ||
     recording ||
-    ["instructions", "models", "language"].includes(page)
+    ["instructions", "models", "language", "skills"].includes(page)
   )
     return;
   const top = $("settings").scrollTop;

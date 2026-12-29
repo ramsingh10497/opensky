@@ -9,6 +9,7 @@ closeReply.append(draw("close"));
 $("go").append(draw("mic"));
 $("stop").append(draw("stop"));
 
+let skillPickerVersion = 0;
 let prefs,
   lesson,
   // What the bar is doing. Only the main process changes it, except for a
@@ -104,7 +105,9 @@ function refresh() {
   const hasReply = !$("sheet").hidden && $("sheet").dataset.kind === "reply";
   input.placeholder = lesson
     ? lesson.editor
-      ? tr("Edit workflow…")
+      ? lesson.skill
+        ? tr("Edit skill…")
+        : tr("Edit workflow…")
       : tr("Learning · {count}/8", { count: lesson.count })
     : hasReply
       ? tr("Ask a follow-up…")
@@ -116,7 +119,7 @@ function refresh() {
   $("words").textContent = said;
   $("rec").hidden = !recording;
   $("wave").hidden = mode !== "listening";
-  $("gear").hidden = !idle || !!prefs?.wayland;
+  $("gear").hidden = !idle || !!prefs?.wayland || !!lesson?.skill;
   const open = !$("settings").hidden;
   $("gear").replaceChildren(draw(open ? "close" : "gear"));
   $("gear").title = tr(open ? "Close" : "Settings");
@@ -135,7 +138,9 @@ function refresh() {
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
   $("go").replaceChildren(draw(typed ? "send" : "mic"));
-  $("go").title = tr(typed ? "Send" : "Start listening");
+  $("go").title = tr(
+    lesson?.skill ? "Save" : typed ? "Send" : "Start listening",
+  );
   $("go").setAttribute("aria-label", $("go").title);
   if (mode === "listening") wave.start();
   else wave.stop();
@@ -167,6 +172,7 @@ function answerUpdate(action = "dismiss") {
   updateRequest = undefined;
 }
 function closeSheet() {
+  skillPickerVersion++;
   answerUpdate();
   carryOn = undefined;
   $("sheet").hidden = true;
@@ -356,9 +362,74 @@ panel.onmouseleave = () => {
   over = false;
   refresh();
 };
+async function suggestSkills() {
+  const version = ++skillPickerVersion;
+  const query = /^@([^@"]*)$/u.exec(input.value);
+  if (!query || lesson || mode !== "idle") {
+    if ($("sheet").dataset.kind === "skills") closeSheet();
+    return;
+  }
+  try {
+    const skills = await sky.invoke("skillList");
+    if (version !== skillPickerVersion || input.value !== query[0]) return;
+    const search = query[1].trim().toLocaleLowerCase();
+    const matches = skills.filter(
+      (s) =>
+        s.enabled &&
+        (s.name + " " + s.trigger).toLocaleLowerCase().includes(search),
+    );
+    const chooseSkill = (skill) => {
+      if (input.value !== query[0]) return;
+      skillPickerVersion++;
+      input.value = "@" + JSON.stringify(skill.name);
+      closeSheet();
+      refresh();
+      input.focus();
+    };
+    const text = query[1].trim();
+    const usePrompt = () => {
+      if (input.value !== query[0]) return;
+      skillPickerVersion++;
+      input.value = text;
+      closeSheet();
+      refresh();
+      input.focus();
+    };
+    const createSkill = () => {
+      if (input.value !== query[0]) return;
+      skillPickerVersion++;
+      closeSheet();
+      input.value = "";
+      refresh();
+      sky.send("command", "new skill " + text);
+    };
+    openSheet(
+      "skills",
+      ...(matches.length
+        ? matches.map((skill) =>
+            opens(skill.name, skill.trigger, () => chooseSkill(skill)),
+          )
+        : [
+            tip(tr("No matching skills.")),
+            text &&
+              two(
+                btn("sec", tr("Use as prompt"), usePrompt),
+                btn("pri", tr("Create skill"), createSkill),
+              ),
+          ]),
+    );
+  } catch {
+    if (version === skillPickerVersion && input.value === query[0])
+      openSheet(
+        "skills",
+        tip(tr("Couldn’t read saved skills. Check skills.json.")),
+      );
+  }
+}
 input.oninput = () => {
   typing();
   refresh();
+  suggestSkills();
   if (!lesson && !prefs?.wayland && input.value.length === 1) sky.send("warm");
 };
 $("gear").onfocus = () => {
@@ -485,6 +556,7 @@ async function startVoice(automatic, trialId) {
 $("command").onsubmit = async (e) => {
   e.preventDefault();
   if (input.value.trim()) {
+    skillPickerVersion++;
     clearTimeout(startErrorTimer);
     closeSheet();
     // Keep a rejected edit in place. Only the main process can end review.
@@ -572,6 +644,7 @@ function typeInstead(e) {
   typing();
   input.value += e.key;
   refresh();
+  suggestSkills();
   input.focus();
 }
 // A click on the words or the wave leaves the keyboard with the field.
@@ -623,6 +696,7 @@ document.onkeydown = (e) => {
     return sky.send("next", e.shiftKey ? "practice:last" : "practice");
   }
   if (e.key !== "Escape") return typeInstead(e);
+  skillPickerVersion++;
   if (!$("settings").hidden) settingsBack();
   else if (lesson) sky.send("stop");
   else if (!$("sheet").hidden) {
@@ -885,6 +959,13 @@ sky.on("ui", async (name, data) => {
       if (!data) {
         if (lesson?.editor) input.value = "";
         if ($("sheet").dataset.kind === "reply") closeSheet();
+      }
+      if (lesson?.skill || data?.skill) {
+        const cancel = $("stop");
+        cancel.className = data?.skill ? "btn sec sm" : "rnd stop";
+        cancel.title = tr(data?.skill ? "Cancel" : "Stop");
+        cancel.setAttribute("aria-label", cancel.title);
+        cancel.replaceChildren(data?.skill ? cancel.title : draw("stop"));
       }
       lesson = data;
       if (lesson?.editor) {

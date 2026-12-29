@@ -2,16 +2,16 @@
 
 # Every screen
 
-112 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+117 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (16)
 - [Permissions](#permissions) (5)
 - [Practice](#practice) (5)
-- [The bar](#the-bar) (11)
+- [The bar](#the-bar) (14)
 - [Asking first](#asking-first) (8)
 - [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (22)
+- [Settings](#settings) (24)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
@@ -243,6 +243,24 @@
 
 <img src="screens/bar-typing.jpg" width="500" alt="Typing" />
 
+### Skill suggestions
+
+`bar-skills` · Choose an enabled skill or keep typing.
+
+<img src="screens/bar-skills.jpg" width="500" alt="Skill suggestions" />
+
+### No matching skills
+
+`bar-skills-empty` · Keep typing or press Escape to close suggestions.
+
+<img src="screens/bar-skills-empty.jpg" width="500" alt="No matching skills" />
+
+### Skills unavailable
+
+`bar-skills-error` · Close suggestions and try again.
+
+<img src="screens/bar-skills-error.jpg" width="500" alt="Skills unavailable" />
+
 ### Listening
 
 `bar-listening` · The ridge follows the voice.
@@ -377,7 +395,7 @@
 
 ### Settings
 
-`settings` · Eight rows. Each says its current value.
+`settings` · Choose a row to open its settings.
 
 <img src="screens/settings.jpg" width="500" alt="Settings" />
 
@@ -476,6 +494,18 @@
 `settings-shortcut-taken` · macOS · Names the app that has it.
 
 <img src="screens/settings-shortcut-taken.jpg" width="500" alt="Shortcut: already used" />
+
+### Skills
+
+`settings-skills` · Choose a saved skill to edit or create a new one.
+
+<img src="screens/settings-skills.jpg" width="500" alt="Skills" />
+
+### Skills unavailable
+
+`settings-skills-error` · Cancel returns to the bar without changing the file.
+
+<img src="screens/settings-skills-error.jpg" width="500" alt="Skills unavailable" />
 
 ### More
 

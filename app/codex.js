@@ -527,6 +527,9 @@ class Subscription {
         return;
       }
       if (this.closed || g !== this.generation) return;
+      const resolved = this.skill?.(text);
+      if (resolved?.reply) return this.done(resolved.reply);
+      text = resolved ?? text;
       audio = null;
     }
     this.status("Looking…");
