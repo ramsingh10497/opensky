@@ -36,6 +36,8 @@ const korean = {
   "Use as prompt": "프롬프트로 사용",
   "Create skill": "스킬 만들기",
   "No matching skills.": "일치하는 스킬이 없어요.",
+  "Preview only. Desktop actions are blocked.":
+    "미리보기 전용이에요. 컴퓨터 조작이 차단됐어요.",
   "No saved skills.": "저장한 스킬이 없어요.",
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "“new skill”을 입력하거나 edit skill, disable skill, enable skill, delete skill 뒤에 이름을 입력하세요.",
@@ -1184,6 +1186,7 @@ const simplifiedChinese = {
   "Use as prompt": "用作提示",
   "Create skill": "创建技能",
   "No matching skills.": "没有匹配的技能。",
+  "Preview only. Desktop actions are blocked.": "仅供预览。已阻止桌面操作。",
   "No saved skills.": "没有已保存的技能。",
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "输入“new skill”，或输入 edit skill、disable skill、enable skill 或 delete skill，后接名称。",
@@ -2283,6 +2286,7 @@ const traditionalChinese = {
   "Use as prompt": "作為提示",
   "Create skill": "建立技能",
   "No matching skills.": "沒有符合的技能。",
+  "Preview only. Desktop actions are blocked.": "僅供預覽。已封鎖桌面操作。",
   "No saved skills.": "沒有已儲存的技能。",
   "Type “new skill” or use edit, disable, enable or delete skill followed by its name.":
     "輸入「new skill」，或輸入 edit skill、disable skill、enable skill 或 delete skill，後接名稱。",
