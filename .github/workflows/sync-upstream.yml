@@ -1,0 +1,104 @@
+name: Sync OpenSky upstream
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/sync-upstream.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opensky-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'ramsingh10497/opensky' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      upstream: ${{ steps.plan.outputs.upstream }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        name: Check upstream and compute the proposed merge
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/saadkamal/opensky.git refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "Already includes upstream $upstream." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! tree=$(git merge-tree --write-tree HEAD "$upstream"); then
+            echo "::error::Merge conflict. Resolve upstream main in the fork before retrying."
+            exit 1
+          fi
+          if ! git diff --quiet HEAD "$tree" -- .github/workflows; then
+            echo "::error::Upstream changes GitHub workflows. Review and merge these manually."
+            exit 1
+          fi
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: inspect
+    if: needs.inspect.outputs.upstream != ''
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Materialize the exact proposed tree
+        env:
+          UPSTREAM: ${{ needs.inspect.outputs.upstream }}
+          TREE: ${{ needs.inspect.outputs.tree }}
+        run: |
+          git fetch --no-tags https://github.com/saadkamal/opensky.git "$UPSTREAM"
+          test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$TREE"
+          git read-tree --reset -u "$TREE"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node scripts/check-lockfile.js
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: xvfb-run -a npm run smoke
+
+  sync:
+    needs: [inspect, test]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      # Recreate the tree without checking out or running any incoming code.
+      - name: Merge the tested revision without rewriting history
+        env:
+          UPSTREAM: ${{ needs.inspect.outputs.upstream }}
+          TREE: ${{ needs.inspect.outputs.tree }}
+        shell: bash
+        run: |
+          git fetch --no-tags https://github.com/saadkamal/opensky.git refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$UPSTREAM"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$TREE"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          commit=$(git commit-tree "$TREE" -p HEAD -p "$UPSTREAM" -m "Merge OpenSky upstream $UPSTREAM")
+          git push origin "$commit:refs/heads/main"
+          echo "Merged upstream $UPSTREAM as $commit." >> "$GITHUB_STEP_SUMMARY"
