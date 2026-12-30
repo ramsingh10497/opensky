@@ -23,6 +23,7 @@ jobs:
     outputs:
       upstream: ${{ steps.plan.outputs.upstream }}
       tree: ${{ steps.plan.outputs.tree }}
+      regenerate: ${{ steps.plan.outputs.regenerate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,19 +39,15 @@ jobs:
             echo "Already includes upstream $upstream." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if ! tree=$(git merge-tree --write-tree HEAD "$upstream"); then
-            echo "::error::Merge conflict. Resolve upstream main in the fork before retrying."
-            exit 1
-          fi
-          if ! git diff --quiet HEAD "$tree" -- .github/workflows; then
-            echo "::error::Upstream changes GitHub workflows. Review and merge these manually."
-            exit 1
-          fi
+          tree=$(PLAN=yes bash .github/scripts/upstream-tree.sh "$upstream")
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
   test:
     needs: inspect
+    outputs:
+      catalog: ${{ steps.catalog.outputs.catalog }}
+      tested: ${{ steps.catalog.outputs.tested }}
     if: needs.inspect.outputs.upstream != ''
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -65,12 +62,23 @@ jobs:
           TREE: ${{ needs.inspect.outputs.tree }}
         run: |
           git fetch --no-tags https://github.com/saadkamal/opensky.git "$UPSTREAM"
-          test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$TREE"
+          test "$(PLAN=yes bash .github/scripts/upstream-tree.sh "$UPSTREAM")" = "$TREE"
           git read-tree --reset -u "$TREE"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Regenerate only the conflicted catalog on the read-only runner
+        id: catalog
+        if: needs.inspect.outputs.regenerate == 'true'
+        run: |
+          node -e 'const d = require("./scripts/design"); process.stdout.write(d.catalog(d.screens(d.read("prototype.html"))))' > "$RUNNER_TEMP/catalog"
+          test -s "$RUNNER_TEMP/catalog"
+          test "$(wc -c < "$RUNNER_TEMP/catalog")" -le 90000
+          cp "$RUNNER_TEMP/catalog" design/SCREENS.md
+          git add -- design/SCREENS.md
+          echo "catalog=$(base64 -w0 "$RUNNER_TEMP/catalog")" >> "$GITHUB_OUTPUT"
+          echo "tested=$(git write-tree)" >> "$GITHUB_OUTPUT"
       - run: node scripts/check-lockfile.js
       - run: npm ci --ignore-scripts
       - run: npm run check
@@ -90,13 +98,14 @@ jobs:
       - name: Merge the tested revision without rewriting history
         env:
           UPSTREAM: ${{ needs.inspect.outputs.upstream }}
-          TREE: ${{ needs.inspect.outputs.tree }}
+          TREE: ${{ needs.test.outputs.tested || needs.inspect.outputs.tree }}
+          CATALOG: ${{ needs.test.outputs.catalog }}
         shell: bash
         run: |
           git fetch --no-tags https://github.com/saadkamal/opensky.git refs/heads/main
           test "$(git rev-parse FETCH_HEAD)" = "$UPSTREAM"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
-          test "$(git merge-tree --write-tree HEAD "$UPSTREAM")" = "$TREE"
+          test "$(bash .github/scripts/upstream-tree.sh "$UPSTREAM")" = "$TREE"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           commit=$(git commit-tree "$TREE" -p HEAD -p "$UPSTREAM" -m "Merge OpenSky upstream $UPSTREAM")
