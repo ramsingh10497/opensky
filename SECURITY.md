@@ -99,6 +99,8 @@ Each click, text replacement or drop-down selection asks for approval, even if y
 
 On supported desktop tool connections, the selected model may request up to three higher-detail regions during a request. Each comes from the screen already being shared. A region can reveal text too small to read in the full view. Only the crop goes to that same service for the close-up. If that part of the screen has changed since the model saw it, Opensky discards the crop and sends the whole shared screen again at its usual detail. It never goes to a second provider, a file or the clipboard. Live video does not use this tool.
 
+With the private AI, Ollama or MonstarX Studio, Opensky itself takes one close-up around the first click of a request before it sends that click. The same model gets it, and the same checks and approvals apply. The close-up can change only where the click goes. It can add a reason to ask, but never remove one.
+
 The action binding stays in memory. A new observation, a cancelled request or a consumed view invalidates it. A second click needs another screen. Opensky checks the live target again after approval, including the original window for a coordinate click when available. It can still miss a visual change between the last check and dispatch.
 
 ### Active window controls
@@ -206,7 +208,7 @@ When a control reported a state, Opensky checks it again before a click and chec
 
 For a request such as “point to the pause button”, Opensky can check for an exact English text match in a frame it has already shared. The text reader runs locally with bundled files. A match can reposition a visual label. It cannot trigger a click. Treat the marker as a suggestion, especially on a changing screen.
 
-Opening Settings or pressing **Stop** ends sharing. The Google connection keeps its session resumption handle in memory. Read [Google’s data-use terms](https://ai.google.dev/gemini-api/terms) before sharing sensitive content, especially on the free tier.
+Opening Settings or pressing **Stop** ends sharing. The Google connection keeps its session resumption handle in memory. After a pause, the next request to the same model within ten minutes continues that conversation, which Google keeps on its side for a few minutes. **Stop** discards the handle. Read [Google’s data-use terms](https://ai.google.dev/gemini-api/terms) before sharing sensitive content, especially on the free tier.
 
 During the voice trial in setup, leaving the step, closing setup or pressing **Stop** cancels any pending request to start listening. The local speech service may finish loading. A late request from the trial can’t start a normal session.
 
