@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { saveFile } = require("./save-file");
 const { local, withoutCommandPrefix } = require("./commands");
@@ -8,6 +9,7 @@ const { desktopCommand } = require("./diagnostics");
 const { browserCommand } = require("./browser-commands");
 const { numberCommand } = require("./controls/numbers");
 const { pointTarget } = require("./controls/map");
+const { scheduleCommand } = require("./scheduler/command");
 
 const key = (text) =>
   text.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
@@ -102,6 +104,8 @@ function manageSkill(directory, command, language, tr = (text) => text) {
   if (action === "submit") {
     const [label, trigger, ...rest] = draft.split("|");
     const skill = {
+      id: current?.id || randomUUID(),
+      revision: randomUUID(),
       name: label.trim(),
       trigger: trigger?.trim(),
       instructions: rest.join("|").trim(),
@@ -117,6 +121,7 @@ function manageSkill(directory, command, language, tr = (text) => text) {
     const text = phrase(skill.trigger);
     if (
       skillCommand(text) ||
+      scheduleCommand(text) ||
       isWorkflow(text) ||
       spokenStop(text) ||
       desktopCommand(text) ||
@@ -150,7 +155,10 @@ function manageSkill(directory, command, language, tr = (text) => text) {
     if (!current || !["enable", "disable", "delete"].includes(action))
       return { message: tr("Type “list skills” to see names and commands.") };
     if (action === "delete") skills.splice(skills.indexOf(current), 1);
-    else current.enabled = action === "enable";
+    else {
+      current.enabled = action === "enable";
+      current.revision = randomUUID();
+    }
     message =
       {
         enable: tr("Enabled skill"),
@@ -301,4 +309,35 @@ function skillList(directory) {
     ({ name, trigger, enabled }) => ({ name, trigger, enabled }),
   );
 }
-module.exports = { skillCommand, manageSkill, skillPrompt, skillList };
+function scheduledSkills(directory) {
+  const file = path.join(directory, "skills.json");
+  const skills = read(file);
+  let changed = false;
+  const ids = new Set();
+  for (const skill of skills) {
+    if (!skill.id) {
+      skill.id = randomUUID();
+      changed = true;
+    }
+    if (!skill.revision) {
+      skill.revision = randomUUID();
+      changed = true;
+    }
+    if (
+      typeof skill.id !== "string" ||
+      typeof skill.revision !== "string" ||
+      ids.has(skill.id)
+    )
+      throw Error("Couldn’t read saved skills. Check skills.json.");
+    ids.add(skill.id);
+  }
+  if (changed) saveFile(file, JSON.stringify(skills));
+  return skills;
+}
+module.exports = {
+  skillCommand,
+  manageSkill,
+  skillPrompt,
+  skillList,
+  scheduledSkills,
+};

@@ -1779,6 +1779,27 @@ test("a lost answer to a spoken request is asked for again, but noise isn't", as
   assert.deepEqual([missed, answers, errors], [[true], [], []]);
 });
 
+test("Gemini continues past the first block with verified progress", async (t) => {
+  const { bot, actions, errors } = setup(t);
+  bot.progress = () => actions.length;
+  const ws = await start(bot);
+  await bot.ask("Read the pages");
+  for (let i = 0; i < 22; i++) {
+    const steps = [{ action: "click", effect: "none", x: i, y: 5 }];
+    ws.message({
+      toolCall: {
+        functionCalls: [{ ...call, id: "call-" + i, args: { steps } }],
+      },
+    });
+    await flush();
+    await flush();
+    ws.message({ serverContent: { turnComplete: true } });
+    await flush();
+  }
+  assert.deepEqual(errors, []);
+  assert.equal(actions.length, 22);
+});
+
 test("Gemini pauses after 20 rounds instead of calling it a failure", async (t) => {
   const { bot, actions, errors } = setup(t);
   const ws = await start(bot);

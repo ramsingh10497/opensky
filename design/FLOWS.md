@@ -1,5 +1,7 @@
 # Every step
 
+Schedules use `settings-schedules`, `settings-schedule-edit`, `settings-schedule-review` and `settings-schedule-error`. Open Settings → Schedules, create or edit a task, review its next dates and provider, then explicitly Save. Cancel returns without saving. Failed reads preserve the existing file. Pause and delete cancel active work. Results stay in the schedule history.
+
 What people do, what Opensky does and what happens when it goes wrong. Names like `mic` match the pictures in [SCREENS.md](SCREENS.md), and open directly in the prototype: `prototype.html#mic`.
 
 Every screen must appear here. `npm run check` looks for it.
@@ -177,6 +179,8 @@ Stop works from every state and goes straight to Idle.
 | Recording | They asked to record | Time’s up or Stop | `bar-recording` |
 | Done | It worked and there’s nothing to say | After 2 seconds | `bar-done` |
 | Reply | There’s an answer | They ask again or choose **Close** to clear the finished reply and hide the bar | `bar-reply`, `bar-long` |
+| Local programs and code | Type `/terminal` for the list. Choose an executable from the system dialog for app or run. | The separate question shows the program and any arguments. Allow launches it, refusal cancels, Stop interrupts a one-shot run. Unsupported input shows the list. | `bar-typing`, `ask-type`, `bar-reply` |
+| AI terminal proposal | Ask by voice or text for a terminal command | Sharing ends. A native terminal stages the command before the question shows the program, arguments, directory and any expected text. Allow runs it once and shows the local result. Closing the terminal during review, refusal or Stop cancels. | `ask-type`, `bar-reply` |
 | Manage skills | Open **Settings → Skills** and choose **New skill** or a saved skill. Cancel returns to the bar, including after a read error. Or type `new skill` or `edit skill` and its name. The bar opens the local editor. | Enter saves a valid edit. Errors leave the draft open. Cancel or Escape discards it. Use `list skills` to find names for enable, disable and delete. | `settings-skills`, `settings-skills-error`, `bar-typing`, `bar-reply`, `bar-done` |
 | Learn a workflow | They type `learn workflow` with a name. The bar shows the step count and Stop. | `review workflow` shows the proposed steps below an editable command. Enter saves it. An invalid edit stays in the bar. Stop, Escape or `cancel workflow` discards it. | `bar-typing`, `bar-reply`, `bar-done` |
 
@@ -254,7 +258,7 @@ Settings opens inside the bar, one page at a time. The × on every page closes i
 | Access | Check my computer runs local checks without sending input. Back returns to permissions. Closing before the test starts skips it. A failed check has help and Check again | `settings-access`, `settings-checks`, `settings-checks-off` |
 | One window only | In More, turn on the restriction. Focus the window, open the bar with the shortcut and type “use this window”. A missing or changed window blocks sharing and input. Turn off the switch to return to screen sharing | `settings-window` |
 | Shortcut | The keys. Press new ones to change them | `settings-shortcut`, `settings-shortcut-record`, `settings-shortcut-taken` |
-| More | Phrases, instructions, slower mouse, updates, setup. With multiple displays on Mac, Windows or X11, there’s a screen choice that starts on **The screen I’m using**. Picking a screen pins it until quit. Changing the setting ends the session. Linux also offers mouse sensitivity | `settings-more` |
+| More | Phrases, instructions, action speed, updates, setup. Slow, Balanced and Fast adjust pointer movement and typing independently of model speed. With multiple displays on Mac, Windows or X11, there’s a screen choice that starts on **The screen I’m using**. Picking a screen pins it until quit. Changing the setting ends the session. Linux also offers mouse sensitivity | `settings-more` |
 | What you can say | Commands that skip the AI | `settings-commands` |
 | Instructions | Text sent with every request | `settings-instructions` |
 | Updates | Version and last check | `settings-updates` |

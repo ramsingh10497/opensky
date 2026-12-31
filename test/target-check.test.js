@@ -1655,6 +1655,96 @@ test("text doesn't follow a click that wasn't sent", async () => {
   await desk.look();
   await desk.guard.before({ action: "press", text: "escape" }, fine);
 });
+test("an in-page overlay needs a fresh picture before a new dismissal click", async () => {
+  const desk = desktop();
+  await desk.look();
+  places.overlay = box(500, 300, 440, 300);
+  desk.draw("overlay", 60);
+  const advice = await skip(desk, click);
+  assert.match(advice, /Inspect the new image.*Close or Not now/);
+  assert.match(advice, /Never accept permissions/);
+  const close = { action: "click", x: 630, y: 360 };
+  await assert.rejects(desk.guard.before(close, fine), /new screen/);
+  await desk.look();
+  const checked = await desk.guard.before(close, fine);
+  await desk.guard.recheck(checked, close);
+});
+test("a temporary popup must release focus before a fresh decision", async () => {
+  places.button = box(680, 430, 80, 40);
+  for (const mode of [
+    "clears",
+    "persistent",
+    "takeover",
+    "another app",
+    "stop",
+    "pointer",
+    "late input",
+    "second popup",
+    "typing",
+    "other field",
+    "last check",
+  ]) {
+    const desk = desktop();
+    await desk.look();
+    const original = desk.focus;
+    const late = mode === "last check";
+    const before = late && (await desk.guard.before(click, fine));
+    const step = ["typing", "other field"].includes(mode) ? type : click;
+    if (!late) desk.draw("button", 60);
+    desk.focus = { window: "popup", frame: places.browser, field: null };
+    const error = await (
+      late ? desk.guard.recheck(before, click) : desk.guard.before(step, fine)
+    ).catch((e) => e);
+    let waits = 0;
+    desk.onWait = () => {
+      if (++waits === 1) {
+        if (mode === "takeover") desk.clicks++;
+        if (mode === "another app") desk.app = "other";
+        if (mode === "stop") desk.guard.reset();
+        if (mode === "pointer") desk.mouse = { x: 1, y: 1 };
+        if (mode === "second popup") desk.focus.window = "another popup";
+      }
+      if (waits === 3 && mode !== "persistent")
+        desk.focus =
+          mode === "other field" ? { ...original, field: search } : original;
+      if (waits === 4 && mode === "late input") desk.strokes++;
+    };
+    const result = desk.guard.lookAgain(error);
+    if (mode === "stop") await assert.rejects(result, /abort/i);
+    else if (["clears", "typing", "last check"].includes(mode)) {
+      assert.match(await result, /was not sent.*Inspect/);
+      await assert.rejects(desk.guard.before(click, fine), /new screen/);
+    } else assert.equal(await result, null);
+  }
+});
+test("a slow page redraw can settle in the same window without sending the stale click", async () => {
+  places.button = box(680, 430, 80, 40);
+  for (const change of ["settle", "switch", "input", "stop"]) {
+    const desk = desktop();
+    await desk.look();
+    desk.draw("button", 60);
+    const error = await desk.guard.before(click, fine).catch((e) => e);
+    let n = 0;
+    desk.onWait = () => {
+      n++;
+      if (n < 16) desk.draw("button", n % 2 ? 190 : 30);
+      if (n === 13) {
+        if (change === "switch")
+          desk.focus = { ...desk.focus, window: "elsewhere" };
+        if (change === "input") desk.strokes++;
+        if (change === "stop") desk.guard.reset();
+      }
+    };
+    const result = desk.guard.lookAgain(error);
+    if (change === "stop") await assert.rejects(result, /abort/i);
+    else if (change === "settle") {
+      assert.match(await result, /was not sent.*Inspect/);
+      await assert.rejects(desk.guard.before(click, fine), /new screen/);
+      await desk.look();
+      await desk.guard.before(click, fine);
+    } else assert.equal(await result, null);
+  }
+});
 test("a change is looked at again only twice, and only once it's calm", async () => {
   const desk = desktop();
   for (let shade = 10; shade <= 20; shade += 10) {

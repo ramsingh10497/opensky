@@ -1461,6 +1461,54 @@ test("ChatGPT routes numbered Whisper commands locally", async () => {
   assert(!bot.server.messages.some((m) => m.method === "turn/start"));
 });
 
+test("verified desktop progress finishes a long ChatGPT request without replay or resubmission", async () => {
+  const { Guard } = require("../app/controls/guard");
+  let page = 0;
+  const read = async () => "page-" + page;
+  const guard = new Guard({
+    access: { close() {}, run: async () => null },
+    bounds: () => null,
+    delay: async () => {},
+    read,
+    patchMatches: (a, b) => a === b,
+    approve: async () => true,
+    // The result of the twentieth scroll cannot be measured. Inspect the
+    // new view and continue in the same turn without replaying that input.
+    scrollChanged: (before, after) => (page === 20 ? null : before !== after),
+  });
+  const { bot, events } = client(Mock, {
+    frame: read,
+    observe: (frame) => guard.observe(frame, false),
+    progress: () => guard.progress,
+    act: async ([step]) => {
+      await guard.before(step, async () => {});
+      page++;
+      return guard.after(step, null, { hand: { scroll: { x: 500, y: 500 } } });
+    },
+  });
+  await bot.ask("Read through the example");
+  for (let id = 1; id <= 43; id++) {
+    const steps = [{ action: "scroll", effect: "none", dy: 300 }];
+    await bot.receive({
+      ...tool,
+      id,
+      params: { ...tool.params, arguments: { steps } },
+    });
+  }
+  await bot.receive({
+    method: "turn/completed",
+    params: { threadId: "test", turn: { id: "turn", status: "completed" } },
+  });
+  assert.equal(page, 43);
+  assert.deepEqual(events, ["Done"]);
+  assert.equal(
+    bot.server.messages.filter((m) => m.method === "turn/start").length,
+    1,
+  );
+  guard.reset();
+  assert.equal(guard.progress, 0);
+});
+
 test("ChatGPT pauses after 20 rounds instead of calling it a failure", async () => {
   const { bot, events } = client();
   await bot.ask("play the game");

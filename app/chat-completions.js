@@ -17,7 +17,7 @@ const {
   LocalCommands,
   oneAtATime,
   repeats,
-  maxRounds,
+  roundBudget,
   longPause,
 } = require("./commands");
 const { View, desktopTool } = require("./zoom");
@@ -101,6 +101,17 @@ function callsIn(message, seen, label) {
   }
   if (calls.length && !readArguments(calls[0]))
     throw wrongCall("Invalid tool arguments from " + label + ".");
+  if (
+    calls.length > 1 &&
+    calls.some((call) => {
+      const steps = readArguments(call)?.steps;
+      return (
+        Array.isArray(steps) &&
+        steps.some((step) => step?.action === "terminal")
+      );
+    })
+  )
+    throw wrongCall();
   return calls;
 }
 class ChatCompletions {
@@ -198,7 +209,8 @@ class ChatCompletions {
         this.remember(text, unsure);
         this.done(this.tr?.(unsure) ?? unsure);
       };
-      for (let i = 0; i < maxRounds; i++) {
+      const allows = roundBudget(this.progress);
+      for (let i = 0; allows(i + 1); i++) {
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
         if (!dialogue && i !== correctionRound) {

@@ -2,7 +2,7 @@
 
 # Every screen
 
-119 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+123 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (16)
@@ -11,7 +11,7 @@
 - [The bar](#the-bar) (14)
 - [Asking first](#asking-first) (8)
 - [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (26)
+- [Settings](#settings) (30)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
@@ -506,6 +506,30 @@
 `settings-shortcut-taken` · macOS · Names the app that has it.
 
 <img src="screens/settings-shortcut-taken.jpg" width="500" alt="Shortcut: already used" />
+
+### Schedules
+
+`settings-schedules` · Automatic text tasks and their results.
+
+<img src="screens/settings-schedules.jpg" width="500" alt="Schedules" />
+
+### Schedule
+
+`settings-schedule-edit` · Edit a task or cancel without saving.
+
+<img src="screens/settings-schedule-edit.jpg" width="500" alt="Schedule" />
+
+### Review schedule
+
+`settings-schedule-review` · Review automatic transmission before saving.
+
+<img src="screens/settings-schedule-review.jpg" width="500" alt="Review schedule" />
+
+### Schedules unavailable
+
+`settings-schedule-error` · Retry or cancel without changing saved data.
+
+<img src="screens/settings-schedule-error.jpg" width="500" alt="Schedules unavailable" />
 
 ### Skills
 

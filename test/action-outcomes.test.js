@@ -324,6 +324,49 @@ test("the scroll check knows when it can't tell", (t) => {
   );
 });
 const down = { action: "scroll", dy: 300 };
+test("verified scroll cycles stop before another pass but a new direction is possible", async () => {
+  for (const period of [2, 3, 6]) {
+    let page = "page 0";
+    const guard = desk(async () => page, { scrollChanged: (a, b) => a !== b });
+    for (let i = 0; i < period * 3; i++) {
+      await guard.observe(page);
+      const step = { ...down, dy: 300 + i };
+      await guard.before(step, noop);
+      page = "page " + ((i + 1) % period);
+      const reply = await guard.after(step, null, {
+        hand: { scroll: { x: 500, y: 500 } },
+      });
+      if (i === period * 3 - 1) assert.match(reply, /different approach/);
+    }
+    await guard.observe(page);
+    await guard.before({ ...down, dy: -300 }, noop);
+    await assert.rejects(guard.before(down, noop), /repeated action/);
+    guard.reset();
+    await guard.observe(page);
+    await guard.before(down, noop);
+  }
+});
+test("an uncertain scroll permits reassessment without counting repeated pages as progress", async () => {
+  let page = "start";
+  const guard = desk(async () => page, { scrollChanged: (a, b) => a !== b });
+  const allows = require("../app/commands").roundBudget(() => guard.progress);
+  for (const next of ["one", "two", "one", "two", "one", "two"]) {
+    await guard.observe(page);
+    await guard.before(down, noop);
+    page = next;
+    await guard.after(down, null, { hand: { scroll: { x: 500, y: 500 } } });
+  }
+  assert.equal(guard.progress, 2);
+  await guard.observe(page);
+  await guard.before(down, noop);
+  await guard.after(down, null, { hand: { scroll: { x: 500, y: 500 } } });
+  assert.equal(allows(21), true);
+  assert.equal(allows(22), true);
+  assert.equal(allows(23), true);
+  assert.equal(allows(24), false);
+  guard.reset();
+  assert.equal(guard.progress, 0);
+});
 test("a failed wheel action holds back typing even when a clock changes", async () => {
   const guard = desk(async () => "clock", { scrollChanged: () => false });
   await guard.observe("first");

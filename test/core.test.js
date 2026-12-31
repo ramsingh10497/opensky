@@ -351,6 +351,50 @@ test("Realtime checks for replays from earlier rounds before running the rest of
   }
 });
 
+test("progress is recent, distinct, bounded and scoped to one request", () => {
+  const { roundBudget } = require("../app/commands");
+  for (const mode of [
+    "fresh",
+    "stale",
+    "few",
+    "uncertain",
+    "new request",
+    "stalled later",
+  ]) {
+    let count = mode === "new request" ? 80 : 0;
+    const allows = roundBudget(() => count);
+    let round = 1;
+    while (allows(round)) {
+      if (mode === "fresh" || (mode === "stalled later" && round <= 20))
+        count++;
+      if (mode === "stale" && round <= 17) count++;
+      if (mode === "few" && round > 18) count++;
+      if (mode === "uncertain") count = round === 20 ? null : round;
+      if (round++ > 101) assert.fail("unbounded request");
+    }
+    assert.equal(
+      round,
+      mode === "fresh" ? 101 : mode === "stalled later" ? 41 : 21,
+      mode,
+    );
+  }
+});
+
+test("Realtime continues verified work and ignores later calls after interruption", async () => {
+  const { client, ws, events } = setup();
+  client.progress = () => events.filter(Array.isArray).length;
+  ws.open();
+  await client.ask("Read the example");
+  for (let i = 0; i < 23; i++) {
+    const next = done(1, [{ action: "click", effect: "none", x: i, y: 5 }]);
+    next.response.id = "r" + i;
+    next.response.output[0].call_id = "call" + i;
+    if (i === 22) client.interrupt();
+    await client.receive(next);
+  }
+  assert.equal(events.filter(Array.isArray).length, 22);
+});
+
 test("Realtime pauses after 20 rounds instead of calling it a failure", async () => {
   const { client, ws, events } = setup();
   ws.open();

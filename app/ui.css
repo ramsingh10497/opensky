@@ -399,6 +399,9 @@ button.ln:disabled {
   font: var(--size-body) var(--mono);
   height: 44px;
 }
+.two > select.field {
+  min-width: 0;
+}
 .area {
   display: block;
   height: 118px;

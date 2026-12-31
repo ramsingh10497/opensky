@@ -219,6 +219,7 @@ const pages = {
         { warn: prefs.voice && prefs.deaf },
       ),
       section("skills", tr("Skills"), tr("Create or edit a skill")),
+      section("schedules", tr("Schedules"), tr("Run tasks automatically")),
       section("ask", tr("Ask before"), tr(askNames[prefs.reviewMode])),
       section(
         "access",
@@ -258,6 +259,93 @@ const pages = {
         value: tr("Version {version}", { version: prefs.version }),
       }),
     ];
+  },
+  schedules() {
+    const list = h("div", { "data-schedules": true });
+    const labels = {
+      completed: tr("Completed"),
+      cancelled: tr("Cancelled"),
+      claimed: tr("Queued"),
+      running: tr("Running"),
+      missed: tr("Missed"),
+      failed: tr("Failed"),
+      unknown: tr("Outcome unknown"),
+    };
+    const reasons = {
+      skill: tr("The saved skill changed. Review the schedule again."),
+      connection: tr("Check the ChatGPT account used for this schedule."),
+      provider: tr("Couldn’t finish this task. Check ChatGPT and try Run now."),
+    };
+    const refresh = async () => {
+      const state = await sky.invoke("scheduleList");
+      if (!list.isConnected) return;
+      list.setAttribute("data-schedules", "");
+      list.replaceChildren(
+        ...[
+          tip(
+            tr(
+              "Runs while Opensky is open and this computer is awake. Text tasks use ChatGPT.",
+            ),
+          ),
+          state.error && tip(tr("Couldn’t load schedules.")),
+          (state.tasks.length > 0 || state.paused) &&
+            btn(
+              "sec",
+              state.paused ? tr("Resume all") : tr("Pause all"),
+              quietly(async () => {
+                await sky.invoke(
+                  "scheduleChange",
+                  null,
+                  state.paused ? "resumeAll" : "pauseAll",
+                );
+                await refresh();
+              }),
+            ),
+          two(
+            btn("sec", tr("Cancel"), closeSettings),
+            btn("pri", tr("New schedule"), () => scheduleEditor()),
+          ),
+          ...state.tasks.map((task) =>
+            opens(
+              task.title,
+              task.enabled && task.next !== null
+                ? new Date(task.next).toLocaleString()
+                : task.enabled
+                  ? tr("No upcoming runs")
+                  : tr("Paused"),
+              () => scheduleEditor(task),
+            ),
+          ),
+          state.runs.length > 0 && h(".lab", null, tr("Run history")),
+          ...state.runs
+            .slice()
+            .reverse()
+            .map((run) =>
+              opens(
+                state.tasks.find((task) => task.id === run.task)?.title ||
+                  tr("Schedule"),
+                labels[run.status] + " · " + new Date(run.due).toLocaleString(),
+                () => {
+                  list.removeAttribute("data-schedules");
+                  list.replaceChildren(
+                    tip(
+                      run.result || reasons[run.reason] || labels[run.status],
+                    ),
+                    btn("sec", tr("Back"), () => refresh().catch(fail)),
+                  );
+                },
+              ),
+            ),
+        ].filter(Boolean),
+      );
+    };
+    refresh().catch(() =>
+      list.replaceChildren(
+        tip(tr("Couldn’t load schedules.")),
+        btn("sec", tr("Cancel"), closeSettings),
+      ),
+    );
+    return [list];
   },
   skills() {
     const list = h("div");
@@ -697,11 +785,19 @@ const pages = {
           prefs.oneWindow,
           attempt((on) => set("oneWindow", on)),
         ),
-      toggles(
-        tr("Slower mouse"),
-        tr("So you can follow along"),
-        prefs.slow,
-        attempt((on) => set("slow", on)),
+      row(
+        tr("Action speed"),
+        "",
+        segments(
+          tr("Action speed"),
+          [
+            ["slow", tr("Slow")],
+            ["balanced", tr("Balanced")],
+            ["fast", tr("Fast")],
+          ],
+          prefs.actionSpeed,
+          attempt((speed) => set("actionSpeed", speed)),
+        ),
       ),
       prefs.controlNames &&
         toggles(
@@ -790,6 +886,7 @@ const pages = {
   },
 };
 const titles = {
+  schedules: ["Schedules", "main"],
   skills: ["Skills", "main"],
   ai: ["Your AI", "main"],
   models: ["More models", "ai"],
@@ -806,6 +903,233 @@ const titles = {
   updates: ["Updates", "more"],
 };
 
+function scheduleEditor(task, seed = "", initialRule) {
+  const zone =
+    task?.rule.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const title = h("input.field", {
+    "aria-label": tr("Name"),
+    placeholder: tr("Name"),
+    maxlength: 64,
+    value: task?.title || seed.replace(/^@/, "").slice(0, 64),
+  });
+  const details = h("textarea.area", {
+    "aria-label": tr("Schedule details"),
+    maxlength: 8000,
+  });
+  const rule = task?.rule || initialRule;
+  details.value = task?.prompt || seed;
+  details.placeholder = tr("Task or @skill name");
+  const options = (names, selected) =>
+    names.map(([value, label]) =>
+      h("option", { value, selected: value === selected }, label),
+    );
+  const mode = h(
+    "select.field",
+    { "aria-label": tr("Schedule") },
+    options(
+      [
+        ["text", "ChatGPT"],
+        ["reminder", tr("Local reminder")],
+      ],
+      task?.reminder ? "reminder" : "text",
+    ),
+  );
+  const repeat = h(
+    "select.field",
+    { "aria-label": tr("Repeat") },
+    options(
+      [
+        ["once", tr("Once")],
+        ["interval", tr("Interval")],
+        ["daily", tr("Daily")],
+        ["weekdays", tr("Weekdays")],
+        ["weekly", tr("Weekly")],
+        ["monthly", tr("Monthly")],
+      ],
+      rule?.kind || "daily",
+    ),
+  );
+  const clock = h("input.field", {
+    type: "time",
+    value: rule?.time || "09:00",
+    "aria-label": tr("Time"),
+  });
+  const date = new Date(rule?.kind === "once" ? rule.at : Date.now() + 3600000);
+  const once = h("input.field", {
+    type: "datetime-local",
+    step: 1,
+    value: new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 19),
+    "aria-label": tr("Time"),
+  });
+  const minutes = h("input.field", {
+    type: "number",
+    min: 15,
+    max: 527040,
+    value: (rule?.every || 3600000) / 60000,
+    "aria-label": tr("Minutes"),
+  });
+  const weekday = h(
+    "select.field",
+    { "aria-label": tr("Weekly") },
+    options(
+      Array.from({ length: 7 }, (_, i) => [
+        i,
+        new Date(2023, 0, 1 + i).toLocaleDateString(undefined, {
+          weekday: "long",
+        }),
+      ]),
+      rule?.day ?? 1,
+    ),
+  );
+  const monthday = h("input.field", {
+    type: "number",
+    min: 1,
+    max: 31,
+    value: rule?.day || 1,
+    "aria-label": tr("Day of month"),
+  });
+  const timing = h("div");
+  repeat.onchange = () => {
+    const kind = repeat.value;
+    timing.replaceChildren(
+      ...(kind === "once"
+        ? [once]
+        : kind === "interval"
+          ? [tip(tr("Minutes")), minutes]
+          : kind === "weekly"
+            ? [weekday, clock]
+            : kind === "monthly"
+              ? [tip(tr("Day of month")), monthday, clock]
+              : [clock]),
+    );
+  };
+  repeat.onchange();
+  const picker = h(
+    "select.field",
+    { "aria-label": tr("Skills") },
+    h("option", { value: "" }, tr("Task or @skill name")),
+  );
+  sky
+    .invoke("skillList")
+    .then((items) => {
+      for (const item of items.filter((item) => item.enabled))
+        picker.append(h("option", { value: item.name }, item.name));
+    })
+    .catch(() => {
+      picker.disabled = true;
+    });
+  picker.onchange = () => {
+    if (picker.value) {
+      details.value = "@" + JSON.stringify(picker.value);
+      if (!title.value) title.value = picker.value;
+    }
+  };
+  mode.onchange = () => (picker.hidden = mode.value === "reminder");
+  mode.onchange();
+  const back = () => go("schedules");
+  const change = (action) =>
+    quietly(async () => {
+      await sky.invoke("scheduleChange", task.id, action, task.revision);
+      back();
+    });
+  const review = quietly(async () => {
+    const kind = repeat.value;
+    const schedule = { kind, at: Date.now(), zone };
+    if (kind === "interval") {
+      schedule.every = minutes.valueAsNumber * 60000;
+      schedule.at =
+        task?.rule.kind === "interval" && rule.every === schedule.every
+          ? rule.at
+          : schedule.at + schedule.every;
+    } else if (kind === "once") {
+      schedule.at = Date.parse(once.value);
+      schedule.zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } else {
+      schedule.time = clock.value;
+      if (kind === "weekly") schedule.day = Number(weekday.value);
+      if (kind === "monthly") schedule.day = monthday.valueAsNumber;
+    }
+    const draft = {
+      id: task?.id,
+      revision: task?.revision,
+      title: title.value,
+      prompt: details.value,
+      rule: schedule,
+      reminder: mode.value === "reminder",
+    };
+    // Validation and next occurrences are calculated in the main process.
+    const preview = await sky.invoke("schedulePreview", draft);
+    if (!details.isConnected) return;
+    draw1(tr("Review schedule"), "schedules", [
+      tip(draft.title),
+      tip(draft.prompt),
+      preview.instructions && tip(preview.instructions),
+      tip(
+        preview.dates
+          .map((value) =>
+            new Date(value).toLocaleString(undefined, {
+              timeZone: schedule.zone,
+            }),
+          )
+          .join("\n") +
+          " · " +
+          schedule.zone,
+      ),
+      tip(
+        draft.reminder
+          ? tr("Local reminder")
+          : tr(
+              "Instructions go to ChatGPT automatically and may use your plan allowance. No desktop actions.",
+            ),
+      ),
+      two(
+        btn("sec", tr("Cancel"), back),
+        btn(
+          "pri",
+          tr("Save"),
+          quietly(async () => {
+            await sky.invoke("scheduleSave", preview.token);
+            back();
+          }),
+        ),
+      ),
+    ]);
+  });
+  draw1(tr("Schedule"), "schedules", [
+    title,
+    two(mode, repeat),
+    timing,
+    picker,
+    details,
+    tip(zone),
+    task &&
+      two(
+        btn(
+          "sec",
+          tr(task.enabled ? "Pause" : "Resume"),
+          change(task.enabled ? "pause" : "resume"),
+        ),
+        btn("sec", tr("Delete"), () =>
+          draw1(tr("Delete schedule?"), "schedules", [
+            tip(task.title),
+            two(
+              btn("sec", tr("Cancel"), back),
+              btn("pri", tr("Delete"), change("delete")),
+            ),
+          ]),
+        ),
+      ),
+    task &&
+      two(
+        btn("sec", tr("Run now"), change("run")),
+        btn("sec", tr("Stop"), change("cancel")),
+      ),
+    task && task.next !== null && btn("sec", tr("Skip next"), change("skip")),
+    two(btn("sec", tr("Cancel"), back), btn("pri", tr("Review"), review)),
+  ]);
+}
 let recording;
 function stopRecording(action = "cancel") {
   if (!recording) return;
@@ -1084,6 +1408,13 @@ function namesOf(node) {
 async function say({ text, dy }) {
   const settings = $("settings");
   const wanted = meant(text);
+  if (
+    page === "more" &&
+    prefs.actionSpeed &&
+    wanted.name === plain(tr("Slower mouse")) &&
+    wanted.on !== undefined
+  )
+    wanted.name = plain(tr(wanted.on ? "Slow" : "Fast"));
   const hinted = (text) => finish({ kind: "missed", text });
   if (dy) {
     settings.scrollTop += Math.sign(dy) * settings.clientHeight * 0.8;
@@ -1146,7 +1477,7 @@ function applyPrefs(next) {
   if (
     !page ||
     recording ||
-    ["instructions", "models", "language", "skills"].includes(page)
+    ["instructions", "models", "language", "skills", "schedules"].includes(page)
   )
     return;
   const top = $("settings").scrollTop;

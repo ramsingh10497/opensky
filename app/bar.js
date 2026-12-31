@@ -1015,6 +1015,18 @@ sky.on("ui", async (name, data) => {
     case "open":
       openSettings(data);
       break;
+    case "schedules":
+      openSettings("schedules");
+      if (data.create && page === "schedules")
+        scheduleEditor(undefined, data.text, data.rule);
+      break;
+    case "scheduleUpdate":
+      if (
+        page === "schedules" &&
+        $("settings").querySelector("[data-schedules]")
+      )
+        go("schedules");
+      break;
     case "practice":
       if (!data) {
         if ($("live").textContent === practice) announce("");

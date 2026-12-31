@@ -117,6 +117,13 @@ async function talk({ direct = false } = {}) {
   };
 }
 
+test("local speech opens a schedule draft without submitting work", async () => {
+  const { say, seen, client } = await talk();
+  say("Schedule @Report");
+  assert.deepEqual(seen("schedules"), [{ create: true, text: "@Report" }]);
+  assert.deepEqual(client().asked, []);
+});
+
 test("after a problem, listening goes on and “Carry on” resumes the request", async () => {
   const { say, seen, listen, listening, client, clients, press } = await talk();
   assert.equal(say("Book a table for two"), undefined);

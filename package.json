@@ -100,6 +100,9 @@
       ]
     },
     "win": {
+      "asarUnpack": [
+        "app/terminal-worker.js"
+      ],
       "extraResources": [
         {
           "from": "vendor/whisper/win-${arch}",
@@ -153,6 +156,7 @@
     "afterPack": "./scripts/verify-package.js",
     "linux": {
       "asarUnpack": [
+        "app/terminal-worker.js",
         "app/gnome-portal.py",
         "app/pipewire.py"
       ],
