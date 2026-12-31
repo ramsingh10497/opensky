@@ -308,9 +308,42 @@ const actions = [
 const { effects } = require("./controls/cost");
 const number = { type: "number", minimum: 0, maximum: 1000 };
 const maxSteps = 8;
-// An AI that never finishes would click and cost money forever. Each request
-// gets this many rounds. Then the person decides if it should go on.
+// A request may keep its existing conversation while the desktop guard
+// verifies new outcomes. Never restart a request or retry its inputs here.
 const maxRounds = 20;
+function roundBudget(progress) {
+  let limit = maxRounds;
+  const initial = progress?.();
+  let baseline = initial?.reassess ?? initial ?? 0;
+  let recovering = false;
+  let previous = baseline,
+    lastChange = 0;
+  return (round) => {
+    const state = progress?.();
+    const count = state?.reassess ?? state;
+    if (Number.isSafeInteger(count) && count > previous) {
+      previous = count;
+      lastChange = round - 1;
+    }
+    if (round <= limit) return true;
+    if (
+      limit >= 100 ||
+      round > limit + maxRounds ||
+      !Number.isSafeInteger(count)
+    )
+      return false;
+    if (count - baseline < 3 || round - lastChange > 3) {
+      // A redraw or unclear scroll can need a fresh decision. Repeated
+      // uncertain results cannot move the recovery deadline.
+      if (state?.reassess !== undefined) recovering = true;
+      return recovering && round <= limit + 3;
+    }
+    recovering = false;
+    baseline = count;
+    limit += maxRounds;
+    return true;
+  };
+}
 const longPause =
   "Paused · This is taking a while. Check the screen, then carry on if it’s going well.";
 const tool = {
@@ -457,6 +490,20 @@ function referenceStep(steps) {
   return step;
 }
 function modelSteps(steps, client, binding) {
+  if (Array.isArray(steps) && steps.some((s) => s?.action === "terminal")) {
+    const [step] = steps;
+    if (
+      !client?.terminalCommands ||
+      steps.length !== 1 ||
+      step.effect !== "run" ||
+      Object.keys(step).some(
+        (k) => !["action", "effect", "text", "expect"].includes(k),
+      ) ||
+      !require("./terminal").proposal(step.text, step.expect)
+    )
+      throw Error("Unsupported action");
+    return steps;
+  }
   if (!referenceStep(steps)) return validateModel(steps);
   if (!supportsReferences(client) || typeof binding !== "function")
     throw Error("Unsupported action");
@@ -464,7 +511,8 @@ function modelSteps(steps, client, binding) {
 }
 function modelTool(client, zoomInstructions = "") {
   const refs = supportsReferences(client);
-  if (!refs && !zoomInstructions) return tool;
+  const terminal = client?.terminalCommands;
+  if (!refs && !zoomInstructions && !terminal) return tool;
   const { steps } = tool.parameters.properties;
   const { action } = steps.items.properties;
   const properties = {
@@ -472,6 +520,14 @@ function modelTool(client, zoomInstructions = "") {
     action: { ...action, enum: [...action.enum] },
   };
   if (zoomInstructions) properties.action.enum.push("zoom");
+  if (terminal) {
+    properties.action.enum.push("terminal");
+    properties.expect = {
+      type: "string",
+      description:
+        "Only for terminal. Optional exact text to check in local output.",
+    };
+  }
   if (refs) {
     properties.action.enum.push("click_control");
     properties.ref = {
@@ -482,7 +538,8 @@ function modelTool(client, zoomInstructions = "") {
   }
   return {
     ...tool,
-    description: tool.description + zoomInstructions,
+    description:
+      tool.description + zoomInstructions + (terminal ? " " + terminal : ""),
     parameters: {
       ...tool.parameters,
       properties: {
@@ -635,5 +692,6 @@ module.exports = {
   tool,
   maxSteps,
   maxRounds,
+  roundBudget,
   longPause,
 };

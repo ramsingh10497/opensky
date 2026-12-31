@@ -239,6 +239,18 @@ function spokenPage({ names, page = "main", field, prefs, stops }) {
   };
 }
 
+test("the old spoken mouse switch still chooses an action speed", async () => {
+  const { say, pressed } = spokenPage({
+    page: "more",
+    prefs: { actionSpeed: "fast" },
+    names: { Slow: {}, Balanced: {}, Fast: {} },
+  });
+  await say("Turn on Slower mouse");
+  await say("Balanced");
+  await say("Turn off Slower mouse");
+  assert.deepEqual(pressed, ["Slow", "Balanced", "Fast"]);
+});
+
 test("only the whole name of a row presses it", async () => {
   const { say, pressed, events } = spokenPage({
     names: { "Your AI": {}, Voice: {}, "Open at login": { on: false } },

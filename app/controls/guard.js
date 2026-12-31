@@ -1,5 +1,6 @@
 const { setTimeout: wait } = require("node:timers/promises");
 const { isDeepStrictEqual } = require("node:util");
+const { createHash } = require("node:crypto");
 const {
   controlMap,
   hints,
@@ -87,6 +88,28 @@ function repeats(attempt, retry) {
   );
 }
 const asClick = ({ x, y }) => ({ action: "click", x, y });
+// Count a pass only when the same inputs start on the same pictures.
+// A long list with different pages is not a cycle.
+const maxPeriod = 6;
+function visit(frame, step) {
+  const action =
+    step.action === "scroll"
+      ? [step.action, Math.sign(step.dy)]
+      : signature(step);
+  return createHash("sha256")
+    .update(frame)
+    .update("\0")
+    .update(JSON.stringify(action))
+    .digest("hex");
+}
+function nextInCycle(history) {
+  for (let n = 1; n <= maxPeriod && n * 3 <= history.length; n++) {
+    if (
+      history.slice(-2 * n).every((entry, i) => entry === history.at(i - 3 * n))
+    )
+      return history.at(-n);
+  }
+}
 const stale = () => {
   throw Error("Paused · The target changed. Ask again.");
 };
@@ -283,6 +306,9 @@ class Guard {
     this.observation = this.retry = this.cached = this.attempt = null;
     this.retryPoint = null;
     this.stalled = [];
+    this.outcomes = new Set();
+    this.visits = [];
+    this.loop = null;
     this.blocked = false;
     this.reason = null;
     this.hovered = this.aimed = this.newest = this.newestHands = null;
@@ -310,6 +336,23 @@ class Guard {
   }
   get signal() {
     return this.controller.signal;
+  }
+  get progress() {
+    if (
+      this.signal.aborted ||
+      this.blocked ||
+      this.unverifiedClick ||
+      this.unverifiedLaunch ||
+      this.lost ||
+      this.strayed ||
+      this.concurrent
+    )
+      return null;
+    if (this.unverified || this.unmeasured)
+      return this.reason === "scroll" ? { reassess: this.outcomes.size } : null;
+    if (this.skipped || this.unfinished || this.held)
+      return this.looks ? { reassess: this.outcomes.size } : null;
+    return this.outcomes.size;
   }
   // Remember what Opensky typed and in which window, so “Send” can show the
   // exact words. A window that can't be identified leaves them out. So does
@@ -798,6 +841,14 @@ class Guard {
     } else if (item?.target.at) stale();
     if (mutates(step)) {
       this.attempt = signature(step, item);
+      if (
+        this.loop &&
+        typeof observation?.frame === "string" &&
+        this.loop === visit(observation.frame, step)
+      ) {
+        this.blocked = true;
+        throw Error("Paused a repeated action. Ask to continue.");
+      }
       // A redraw can also replace the control at the same point.
       if (
         this.retryPoint &&
@@ -930,7 +981,17 @@ class Guard {
           at[what] - seen[what] > (allowed?.[what] ?? 0);
         const touched = did("clicks") || did("strokes");
         area = keyArea(seen, at, touched);
-        if (area === false) stale();
+        if (area === false) {
+          if (
+            !before.exact &&
+            !touched &&
+            seen.window &&
+            at?.window &&
+            seen.window !== at.window
+          )
+            redrawn(step);
+          stale();
+        }
         // They can go on to another box that looks the same. If the app doesn't
         // name it, X11 can still tell that they pressed something after Opensky.
         const { placed } = this;
@@ -1225,6 +1286,50 @@ class Guard {
     this.signal.throwIfAborted();
     return !!quiet && (performance.now() - from < 50 || null);
   }
+  // A temporary dialog can take focus without any user input. Poll only
+  // window identity until it leaves. Never send a key to make it go away.
+  async popupCleared(step, seen, observation, capture, signal, popup) {
+    const { hands, app } = observation;
+    if (
+      !seen?.window ||
+      !app ||
+      observation.exact ||
+      hands?.clicks == null ||
+      hands.strokes == null
+    )
+      return false;
+    const deadline = performance.now() + 3000;
+    const untouched = () => {
+      signal.throwIfAborted();
+      const now = this.hands();
+      return (
+        this.observation === observation &&
+        this.capture === capture &&
+        !this.answered &&
+        !this.scope?.active &&
+        this.front()?.id === app &&
+        hands.clicks === now.clicks &&
+        hands.strokes === now.strokes &&
+        isDeepStrictEqual(hands.mouse, now.mouse)
+      );
+    };
+    const restored = (at) =>
+      at?.window === seen.window &&
+      (!keys(step) ||
+        ((!seen.field || !!at.field) && keyArea(seen, at) !== false));
+    for (let i = 0; i <= 15; i++) {
+      if (!untouched()) return false;
+      const at = await this.focused();
+      if (!untouched() || !at?.window || performance.now() > deadline)
+        return false;
+      if (restored(at))
+        return async () =>
+          untouched() && restored(await this.focused()) && untouched();
+      if (popup !== at.window) return false;
+      if (i < 15) await this.delay(200);
+    }
+    return false;
+  }
   // Something else was drawn while the AI was thinking, such as a notification
   // or the rest of a page. The step wasn't sent, so the AI can decide again from
   // a new picture, with every check from the start. That's not a second try of
@@ -1248,31 +1353,81 @@ class Guard {
     const seen = await observation.focus;
     // After a key of theirs, the AI has to click the box again. That's fine as
     // long as they are still in that window and haven't moved the mouse either.
-    const stayed = async () => {
-      if (!pressed) return this.stayed(step, seen, observation);
+    let afterPopup;
+    const stayed = async (initial = false) => {
+      if (afterPopup) return afterPopup();
+      if (!pressed) {
+        const now = seen && (await this.focused());
+        if (initial && seen?.window && now?.window && !sameWindow(seen, now)) {
+          afterPopup = await this.popupCleared(
+            step,
+            seen,
+            observation,
+            capture,
+            signal,
+            now.window,
+          );
+          return !!afterPopup;
+        }
+        return this.stayed(step, seen, observation, now);
+      }
       const now = await this.focused();
       if (!seen || !now || !sameWindow(seen, now)) return false;
       return this.pressed(this.placed.at);
     };
     // The first answer can take a while on X11. That's no time for the screen.
-    if (!(await stayed())) return null;
+    if (!(await stayed(true))) return null;
     signal.throwIfAborted();
-    const until = performance.now() + 1200;
+    const start = performance.now();
+    // During a longer load require positive identification on every sample.
+    // Never give the original input a second chance to execute.
+    const stableWindow = async () => {
+      if (afterPopup)
+        return (await afterPopup()) && performance.now() - start < 4000;
+      if (
+        !seen ||
+        pressed ||
+        this.observation !== observation ||
+        this.capture !== capture ||
+        this.answered
+      )
+        return false;
+      const now = await this.focused();
+      if (
+        !now ||
+        !sameWindow(seen, now) ||
+        (keys(step) && keyArea(seen, now) === false)
+      )
+        return false;
+      if (!(await this.idle(observation.hands, this.hands()))) return false;
+      signal.throwIfAborted();
+      return (
+        this.observation === observation &&
+        this.capture === capture &&
+        !this.answered &&
+        performance.now() - start < 4000
+      );
+    };
+    let extended = false;
     // Nothing moved if only the click is missing, and a game never gets calm.
     let calm = lively || (this.unplaced && keys(step));
     let frame = !calm && (await this.read());
     for (let i = 0; !calm; i++) {
-      if (i > 10 || performance.now() >= until) return null;
-      await this.delay(100);
+      const elapsed = performance.now() - start;
+      if (i >= 25 || elapsed >= 4000) return null;
+      extended ||= i > 10 || elapsed >= 1200;
+      if (extended && !(await stableWindow())) return null;
+      await this.delay(extended ? 200 : 100);
       signal.throwIfAborted();
+      if (extended && !(await stableWindow())) return null;
       const last = frame;
       frame = await this.read();
       signal.throwIfAborted();
-      if (!(await stayed())) return null;
+      if (!(await (extended ? stableWindow() : stayed()))) return null;
       calm = this.patchMatches(last, frame, step, area);
     }
     // Once more, because they can do something at any time.
-    if (!(await stayed())) return null;
+    if (!(await (extended ? stableWindow() : stayed()))) return null;
     signal.throwIfAborted();
     this.looks++;
     if (keys(step)) this.held = kindOf(step);
@@ -1299,6 +1454,7 @@ class Guard {
     return [
       count && `Only the first ${count > 1 ? count + " steps" : "step"} ran.`,
       "The screen changed before the next step, so it was not sent. Remaining actions were skipped. Inspect the new image and decide again.",
+      "If an overlay obstructs the task, use a clearly identified, harmless Close or Not now control only when safe. Never accept permissions, consent, purchases or changes to dismiss it. If unclear, explain what is blocking the task.",
       this.unplaced && clickFirst(step, this.oneStep()),
       count &&
         `${this.unplaced ? "Apart from that click, do" : "Do"} not repeat a step that ran.`,
@@ -1309,11 +1465,10 @@ class Guard {
   // Whether the person is still where they were when that picture was taken, as
   // far as the system says. They may click elsewhere in the same window while
   // Opensky clicks, but text could follow them into another chat.
-  async stayed(step, seen, { hands, app }) {
+  async stayed(step, seen, { hands, app }, now) {
     // An app that is busy can fail to name its window for that picture.
     if (!seen)
       return this.front()?.id === app && this.idle(hands, this.hands());
-    const now = await this.focused();
     if (!now) return this.untouched(hands?.at ?? -Infinity);
     if (!sameWindow(seen, now)) return false;
     if (!keys(step)) return true;
@@ -1412,6 +1567,13 @@ class Guard {
     if (before.focus) {
       const current = await this.focused();
       signal.throwIfAborted();
+      if (
+        !before.exact &&
+        current?.window &&
+        before.focus.window &&
+        !sameWindow(current, before.focus)
+      )
+        redrawn(step);
       if (
         !current ||
         !sameWindow(current, before.focus) ||
@@ -1888,6 +2050,24 @@ class Guard {
         (more ? " Remaining actions were skipped." : "")
       );
     if (sent) return beside ? nearby : uncertainClick;
+    // Only use a picture already checked for this input. Do not retain the
+    // image or typed text, or count returning to an earlier result again.
+    if (
+      !same &&
+      !disturbed &&
+      Number.isSafeInteger(this.progress) &&
+      typeof frame === "string" &&
+      (local || scrolling || field || opening || step.action === "press")
+    ) {
+      this.outcomes.add(createHash("sha256").update(frame).digest("hex"));
+      if (typeof earlier === "string") {
+        this.visits.push(visit(earlier, step));
+        if (this.visits.length > maxPeriod * 3) this.visits.shift();
+        this.loop = nextInCycle(this.visits);
+        if (this.loop)
+          return "The same sequence has returned to the same screens three times. Inspect the current image and choose a different approach. If none is safe, explain what remains. Do not repeat the sequence.";
+      }
+    }
     return this.unverified
       ? (local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")

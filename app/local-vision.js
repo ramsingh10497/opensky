@@ -7,7 +7,7 @@ const {
   usesReference,
   InvalidCloseup,
   repeats,
-  maxRounds,
+  roundBudget,
   longPause,
 } = require("./commands");
 const { View, desktopTool, zoomInstructions } = require("./zoom");
@@ -45,9 +45,14 @@ const format = (client) => ({
 // steps in which every action has what it needs.
 const at = (max, min = 0) => ({ type: "integer", minimum: min, maximum: max });
 const { effect, text } = tool.parameters.properties.steps.items.properties;
-const step = (actions, needs, outcome = effect) => ({
+const step = (actions, needs, outcome = effect, optional = {}) => ({
   type: "object",
-  properties: { action: { enum: actions }, ...needs, effect: outcome },
+  properties: {
+    action: { enum: actions },
+    ...needs,
+    ...optional,
+    effect: outcome,
+  },
   required: ["action", ...Object.keys(needs), "effect"],
   additionalProperties: false,
 });
@@ -77,6 +82,22 @@ const strict = (client) => ({
                 ? [step(["click_control"], { ref: { type: "string" } })]
                 : []),
               step(["type", "press", "open"], { text }),
+              ...(client.terminalCommands
+                ? [
+                    step(
+                      ["terminal"],
+                      { text },
+                      { type: "string", enum: ["run"] },
+                      {
+                        expect: {
+                          type: "string",
+                          minLength: 1,
+                          maxLength: 200,
+                        },
+                      },
+                    ),
+                  ]
+                : []),
               step(["scroll"], {
                 dy: { type: "integer", minimum: -1500, maximum: 1500 },
               }),
@@ -419,7 +440,8 @@ class LocalVision {
         lastRan = false,
         retry;
       const past = [];
-      for (let i = 0; i < maxRounds; i++) {
+      const allows = roundBudget(this.progress);
+      for (let i = 0; allows(i + 1); i++) {
         this.arm();
         this.status(dialogue ? "Thinking locally…" : "Looking…");
         if (this.here) await this.server();

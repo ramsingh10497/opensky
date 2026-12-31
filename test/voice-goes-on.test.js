@@ -80,7 +80,7 @@ async function talk({ direct = false } = {}) {
       followScreen = async () => {};
       rememberRequest("");
       request = undefined;
-      return { stop, end, listening: () => voice };`,
+      return { stop, end, skillSessions, listening: () => voice };`,
     ["require", "process", "pretend", "localVoice"],
     { filename },
   )(
@@ -116,6 +116,13 @@ async function talk({ direct = false } = {}) {
     },
   };
 }
+
+test("local speech opens a schedule draft without submitting work", async () => {
+  const { say, seen, client } = await talk();
+  say("Schedule @Report");
+  assert.deepEqual(seen("schedules"), [{ create: true, text: "@Report" }]);
+  assert.deepEqual(client().asked, []);
+});
 
 test("after a problem, listening goes on and “Carry on” resumes the request", async () => {
   const { say, seen, listen, listening, client, clients, press } = await talk();
@@ -243,6 +250,13 @@ test("a live conversation is remembered after a pause, but not after Stop", asyn
   t.mock.method(Date, "now", () => now);
   for (const [what, end, kept] of [
     ["a pause", ({ client }) => client().error(target), "so far"],
+    [
+      "a skill cannot resume on an unrestricted client",
+      ({ client, skillSessions }) => {
+        skillSessions.add(client());
+        client().error(target);
+      },
+    ],
     ["a no", ({ client }) => client().error("Action cancelled"), "so far"],
     ["Stop", ({ stop }) => stop()],
     ["a problem", ({ client }) => client().error("Something unexpected.")],

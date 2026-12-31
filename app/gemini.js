@@ -8,7 +8,7 @@ const {
   planAgain,
   InvalidPlan,
   oneAtATime,
-  maxRounds,
+  roundBudget,
   longPause,
 } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
@@ -338,6 +338,7 @@ class Gemini {
     this.before = this.handle ?? this.before;
     const turn = (this.turn = {
       rounds: 0,
+      allows: roundBudget(this.progress),
       again: 0,
       reply: "",
       controller: new AbortController(),
@@ -556,7 +557,7 @@ class Gemini {
     if (single && turn.pending) return;
     // It can also send the next call while the first one still runs. The result
     // of the first one brings the new picture.
-    if (turn.pending && this.bind && turn.rounds + calls.length <= maxRounds) {
+    if (turn.pending && this.bind && turn.allows(turn.rounds + calls.length)) {
       const early = calls.filter(({ id }) => id && !this.seen.has(id));
       turn.rounds += early.length;
       for (const { id } of early) this.seen.add(id);
@@ -570,7 +571,7 @@ class Gemini {
       return;
     }
     if (turn.pending) throw Error("Paused. Ask to continue.");
-    if (turn.rounds + calls.length > maxRounds) throw Error(longPause);
+    if (!turn.allows(turn.rounds + calls.length)) throw Error(longPause);
     const ids = new Set();
     let wrong;
     const batches = calls.map((c) => {
@@ -592,6 +593,11 @@ class Gemini {
         return [];
       }
     });
+    if (
+      calls.length > 1 &&
+      batches.flat().some((step) => step.action === "terminal")
+    )
+      throw Error("Unsupported action");
     if (!this.screen.previous)
       throw Error("Waiting for a screen image. Retry your request.");
     if (

@@ -856,6 +856,35 @@ test("the on-device schema allows references only with sharing, and compares fre
   }
 });
 
+test("Studio reaches its answer across a verified continuation", async () => {
+  let count = 0;
+  const { client, errors, done } = setup(
+    {
+      progress: () => count,
+      act: async () => {
+        count++;
+      },
+    },
+    async (url) => {
+      if (url.endsWith("/v1/models")) return studioInfo();
+      const result =
+        count === 22
+          ? { answer: "Finished", steps: [] }
+          : {
+              answer: "",
+              steps: [{ action: "click", effect: "none", x: count + 1, y: 5 }],
+            };
+      return ok({
+        choices: [{ message: { content: JSON.stringify(result) } }],
+      });
+    },
+  );
+  await client.ask("Read the pages");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(done, ["Finished"]);
+  assert.equal(count, 22);
+});
+
 test("a model in Studio pauses after 20 rounds instead of calling it a failure", async () => {
   let calls = 0;
   const acted = [];

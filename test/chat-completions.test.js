@@ -25,6 +25,29 @@ function makeClient(request, errors, Client = CustomGateway) {
   );
 }
 
+test("gateway can finish after a verified block without replaying actions", async () => {
+  const errors = [],
+    answers = [];
+  let count = 0;
+  const client = makeClient(async () => {
+    if (count === 22)
+      return Response.json({ choices: [{ message: { content: "Finished" } }] });
+    const steps = [{ action: "click", effect: "none", x: count * 40, y: 5 }];
+    const reply = await toolResponse(JSON.stringify({ steps })).json();
+    reply.choices[0].message.tool_calls[0].id = "call-" + count;
+    return Response.json(reply);
+  }, errors);
+  client.progress = () => count;
+  client.act = async ([step]) => {
+    assert.equal(step.x, count++ * 40);
+  };
+  client.done = (text) => answers.push(text);
+  await client.ask("Read the pages");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(answers, ["Finished"]);
+  assert.equal(count, 22);
+});
+
 test("null or non-JSON gateway responses report clean provider errors", async () => {
   const errors = [];
   await makeClient(

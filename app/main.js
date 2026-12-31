@@ -46,6 +46,7 @@ app.commandLine.appendSwitch("disable-renderer-backgrounding");
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { terminalCommand, runTerminal, terminalGuide } = require("./terminal");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -114,7 +115,7 @@ const {
   unsupported,
 } = require("./window-only");
 const { computerCheck, desktopCommand } = require("./diagnostics");
-const { setOption } = require("./options");
+const { setOption, actionPace } = require("./options");
 const { checkKey, inspectServer, localServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
@@ -1099,6 +1100,7 @@ function settings() {
     languages: languageCatalog(),
     preferences: config.preferences || "",
     slow: !!config.slow,
+    actionSpeed: actionPace(config).name,
     reviewMode: reviewMode(),
     shareControls: namesShared(),
     // Only these desktops can name their buttons, and not every AI gets them.
@@ -1177,6 +1179,102 @@ function handle(name, fn) {
 setupHandler("skillList", (event) => {
   if (!fromBar(event)) throw Error("Unknown window.");
   return skillList(app.getPath("userData"));
+});
+let scheduler;
+let scheduleReview;
+const { scheduleCommand } = require("./scheduler/command");
+function scheduleService() {
+  if (!scheduler) {
+    const { Scheduler } = require("./scheduler/service");
+    scheduler = new Scheduler({
+      file: path.join(app.getPath("userData"), "scheduler.dat"),
+      storage: safeStorage,
+      provider,
+      notify: () => {
+        ui("scheduleUpdate");
+        const { Notification } = require("electron");
+        if (Notification?.isSupported()) {
+          const note = new Notification({
+            title: "Opensky",
+            body: tr("Scheduled task updated"),
+          });
+          note.on("click", () => {
+            if (!busy && !voice && !lesson && !reviewing()) {
+              show({ listen: false });
+              ui("open", "schedules");
+            }
+          });
+          note.show();
+        }
+      },
+      skills: () =>
+        require("./skills").scheduledSkills(app.getPath("userData")),
+      run: (prompt, options) =>
+        require("./scheduler/text").textTask(prompt, {
+          ...options,
+          model: modelSettings(config, providerEnv).chatgpt || undefined,
+        }),
+    });
+  }
+  return scheduler;
+}
+// Keep storage paths, provider diagnostics and invalid user data out of IPC.
+const scheduleErrors = new Set([
+  "Check schedule details and ChatGPT connection",
+  "Choose a future schedule",
+  "Choose an enabled saved skill",
+  "Schedule changed. Open it again.",
+  "Task paused or busy",
+  "Schedule limit reached",
+  "Invalid schedule anchor",
+  "Invalid calendar schedule",
+  "Invalid schedule interval",
+  "ChatGPT sign-in required",
+  "Review the schedule again.",
+  "Couldn’t read saved skills. Check skills.json.",
+]);
+function scheduleHandler(name, fn) {
+  setupHandler(name, async (event, ...args) => {
+    if (!fromBar(event)) throw Error("Unknown window.");
+    try {
+      return await fn(...args);
+    } catch (error) {
+      if (scheduleErrors.has(error?.message)) throw Error(error.message);
+      throw Error("Couldn’t load schedules.");
+    }
+  });
+}
+for (const [name, method] of [
+  ["scheduleList", "list"],
+  ["scheduleChange", "change"],
+]) {
+  scheduleHandler(name, (...args) => scheduleService()[method](...args));
+}
+scheduleHandler("schedulePreview", async (draft) => {
+  const { dates, skill } = scheduleService().preview(draft);
+  if (typeof draft.reminder !== "boolean")
+    throw Error("Review the schedule again.");
+  if (!draft.reminder && provider() !== "chatgpt")
+    throw Error("Check schedule details and ChatGPT connection");
+  draft.account = draft.reminder
+    ? null
+    : await require("./scheduler/text").currentAccount();
+  const token = require("node:crypto").randomUUID();
+  scheduleReview = { token, draft, skill, dates, expires: Date.now() + 300000 };
+  return { dates, token, instructions: skill?.instructions };
+});
+scheduleHandler("scheduleSave", (token) => {
+  const review = scheduleReview;
+  if (!review || review.token !== token || review.expires < Date.now())
+    throw Error("Review the schedule again.");
+  scheduleReview = null;
+  const current = scheduleService().preview(review.draft);
+  if (
+    JSON.stringify(current.skill) !== JSON.stringify(review.skill) ||
+    review.dates[0] !== current.dates[0]
+  )
+    throw Error("Review the schedule again.");
+  return scheduleService().save({ ...review.draft, consent: true });
 });
 setupHandler("set", (event, name, value) => {
   if (
@@ -2196,6 +2294,11 @@ let unfinished = null;
 const chosenAI = () =>
   provider() + " " + modelSettings(config, providerEnv)[provider()];
 function keepConversation(message) {
+  // Skill reviews and preview restrictions belong to this client only.
+  if (skillSessions.has(live) || previewSessions.has(live)) {
+    unfinished = null;
+    return;
+  }
   const past = live?.past?.();
   if (!onlyPaused(originals.get(message) || message)) unfinished = null;
   else if (past)
@@ -2604,7 +2707,7 @@ let pointing = false,
   pointerTimer,
   redraw,
   unseen;
-async function showPointer({ x, y }, point, bounds) {
+async function showPointer({ x, y }, point, bounds, pace) {
   if (!overlay || overlay.isDestroyed()) return;
   redraw?.leave();
   clearTimeout(pointerTimer);
@@ -2615,9 +2718,12 @@ async function showPointer({ x, y }, point, bounds) {
   overlay.setContentProtection(true);
   unseen?.show();
   overlay.showInactive();
-  const slow = !!config.slow;
-  sendMark({ action: "pointer", x, y, slow }, windows && point, bounds);
-  await delay(slow ? 720 : 220);
+  sendMark(
+    { action: "pointer", x, y, speed: pace.name },
+    windows && point,
+    bounds,
+  );
+  await delay(pace.arrival);
 }
 function tapPointer() {
   if (!pointing) return;
@@ -3116,7 +3222,8 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     // It arrives while the target is checked, and before any question.
     const p =
       s.x != null && (a === "move" || pointerInput) && gridPoint(bounds, s);
-    const shown = ownPointer && p ? showPointer(s, p, bounds) : null;
+    const pace = actionPace(config);
+    const shown = ownPointer && p ? showPointer(s, p, bounds, pace) : null;
     const before = localOnly
       ? {}
       : await guard.before(s, check, {
@@ -3338,7 +3445,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       steering = false;
       const start = await pointerRests(check);
       steering = true;
-      const frames = config.slow ? 16 : 1;
+      const { frames } = pace;
       const verifyClick = a.includes("click") && !localOnly;
       if (pointerInput && visibility.park(p)) await delay(35);
       for (let i = 1; i <= frames; i++) {
@@ -3448,11 +3555,12 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
           return delay(ms);
         },
         target,
+        pace.extra,
       );
     else if (a === "type" && linux && driver.keyboardTarget) {
       // These desktops deliver each key to the current window. Never
       // queue the rest of the text while a focus change could redirect it.
-      const gap = 12;
+      const gap = 12 + pace.extra;
       await checkKeys();
       await typeLiterally(driver, delay, async () => {
         await driver.letters?.(s.text);
@@ -3486,7 +3594,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
             : [s.text]) {
         await checkKeys();
         await driver.type(chunk, signal);
-        await delay(mac ? macRest(chunk) : 12);
+        await delay((mac ? macRest(chunk) : 12) + pace.extra);
       }
     }
     // A click or key can change focus. A wait, a move or a mark can't
@@ -3497,7 +3605,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
       // On X11, Opensky's own keys count as use too.
       hand.at = performance.now();
     }
-    if (!localOnly) await delay(config.slow ? 250 : 55);
+    if (!localOnly) await delay(pace.rest);
     await verify();
     if (
       split &&
@@ -3646,10 +3754,40 @@ function connect() {
   async function modelAct(steps, localOnly, checkCapture) {
     if (previewSessions.has(client))
       throw Error("Preview only. Desktop actions are blocked.");
+    if (steps.some((step) => step.action === "terminal")) {
+      // Only the provider's current one-use view may transfer a proposal.
+      // End sharing and invalidate every other call before local review.
+      const restricted = () =>
+        request?.readOnly ||
+        previewSessions.has(client) ||
+        skillSessions.has(client) ||
+        lesson ||
+        windowOnly.active ||
+        live !== client ||
+        executing === epoch ||
+        reviewing();
+      if (
+        !checkCapture ||
+        localOnly ||
+        steps.length !== 1 ||
+        steps[0].effect !== "run" ||
+        restricted()
+      )
+        throw Error("Unsupported action");
+      const { text, expect } = steps[0];
+      await hideThinkingBar();
+      checkCapture();
+      if (restricted()) throw Error("Cancelled");
+      await reviewedTerminal({ mode: "proposal", text, expect });
+      return;
+    }
     return act(steps, localOnly, checkCapture);
   }
   const client = new Client(key, {
     ...takeConversation(),
+    terminalCommands: windowOnly.active || lesson ? undefined : terminalGuide,
+    progress: () =>
+      reviewing() || previewSessions.has(client) ? null : guard.progress,
     prepare,
     tr: trace,
     provider: mode,
@@ -3675,6 +3813,8 @@ function connect() {
     language: languageCode(config.language),
     preferences: [
       languageInstructions(config.language),
+      !windowOnly.active && !lesson && terminalGuide,
+      "For a multi-step task, track what remains. After each verified result, continue with the next requested step without asking whether to continue. Finish when the requested outcome is visible. If blocked, report what is complete and what is missing. Never repeat uncertain input, bypass a review, or continue after Stop or takeover.",
       "Opensky has local Skills in Settings > Skills. Users can type or say What skills do I have, a trigger phrase, or Run my skill followed by its name with local transcription. Only Opensky loads saved instructions. Never claim access to other skills or that you saved one.",
       config.preferences,
       windowOnly.active &&
@@ -3714,6 +3854,8 @@ function connect() {
       if (button >= 0) return inBar("press", button);
       if (onlyName(text)) return inBar("listening");
       if (settingsCommand(text)) return inBar("pages", "main");
+      const schedule = scheduleCommand(text);
+      if (schedule && !lesson) return inBar("schedules", schedule);
       if (desktopCommand(text) === "check") return inBar("pages", "access");
       if (naming)
         return inBar("say", { text, dy: quickCommand(text, "auto")?.dy });
@@ -4377,6 +4519,13 @@ function manageLearning(input, editor) {
   if (editor !== lesson?.editor || lesson?.saving) return true;
   if (lesson?.skill)
     return handleSkill({ action: "submit", name: lesson.name, draft: input });
+  const schedule = scheduleCommand(input);
+  if (!lesson && schedule) {
+    stop();
+    show({ listen: false });
+    ui("schedules", schedule);
+    return true;
+  }
   const skill = skillCommand(input);
   if (skill && !lesson?.editor) {
     if (lesson) {
@@ -4477,9 +4626,66 @@ ipcMain.on("naming", (event, on) => {
   naming = on === true;
   settle();
 });
+async function reviewedTerminal(command) {
+  request = null;
+  if (windowOnly.active) return end("note", tr(unsupported));
+  stop();
+  const { signal } = guard;
+  busy = true;
+  ui("busy", true);
+  watchEscape();
+  try {
+    const result = await runTerminal(command, {
+      signal,
+      pick: async () => {
+        const choice = await require("electron").dialog.showOpenDialog({
+          properties: ["openFile", "treatPackageAsDirectory"],
+          filters:
+            process.platform === "win32"
+              ? [{ name: "EXE", extensions: ["exe"] }]
+              : [],
+        });
+        return choice.canceled ? null : choice.filePaths[0];
+      },
+      review: (proposal) =>
+        approve(proposal, tr, {
+          locale,
+          display: primary(),
+          anchor: layout.anchor(),
+          globalKeys: false,
+          onStop: () => stop(),
+          onVisible: (visible) => {
+            ui("review", visible);
+            visibility.review(visible);
+          },
+        }),
+    });
+    if (!signal.aborted)
+      finish(result ?? tr("Cancelled"), result ? "reply" : "note");
+  } catch (error) {
+    if (!signal.aborted) {
+      const reason =
+        command?.mode === "proposal" &&
+        [
+          "Terminal unavailable",
+          "Target changed",
+          "Missing result",
+          "Program not found",
+        ].includes(error?.message)
+          ? error.message
+          : "That didn’t work";
+      finish(tr(reason), "note");
+    }
+  }
+}
 ipcMain.on("command", (event, input, editor) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
+  const terminal = terminalCommand(input);
+  if (terminal !== null && editor === undefined && !lesson?.editor) {
+    if (reviewing() || busy || lesson) return;
+    return reviewedTerminal(terminal);
+  }
   if (waylandOnly) return waylandCommand(event, input);
   if (settingsCommand(input)) return choose("settings");
   const handled = manageLearning(input, editor);
@@ -4798,6 +5004,18 @@ else
     }
     packagedWhisper();
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
+    if (!waylandOnly) {
+      try {
+        const service = scheduleService();
+        if (powerMonitor.getSystemIdleState?.(1) !== "locked")
+          service.start().catch(() => {});
+        powerMonitor.on("resume", () => service.timer.wake());
+        powerMonitor.on("lock-screen", () => service.close());
+        powerMonitor.on("unlock-screen", () => service.start().catch(() => {}));
+      } catch {
+        // The Schedules page reports unavailable encrypted storage.
+      }
+    }
     // Voice works with every model here. Keep the choice of anyone who made one.
     if (whisper) config = { localVoice: true, ...config };
     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
@@ -4984,6 +5202,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  scheduler?.close();
   cleanup();
   globalShortcut.unregisterAll();
 });

@@ -2599,6 +2599,7 @@
       .tip.w {
         color: var(--color-warn);
       }
+      .field,
       .area {
         width: 100%;
         height: 118px;
@@ -2615,6 +2616,13 @@
         user-select: text;
         -webkit-user-select: text;
       }
+      .field {
+        min-width: 0;
+        height: 44px;
+        padding: 0 14px;
+        font-size: var(--size-body);
+      }
+      .field:focus,
       .area:focus,
       .find:focus {
         box-shadow: inset 0 0 0 2px var(--color-ice);
@@ -4434,7 +4442,19 @@
         more() {
           return page(
             "More",
-            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How Opensky should work with you", "", 'data-pg="inst"')}${line("One window only", S.set.one ? "Focus the window, open the bar with your shortcut and type “use this window”." : "Keep other windows out of view.", sw(S.set.one, "one", "One window only"))}${line("Slower mouse", "So you can follow along", sw(S.set.slow, "slow", "Slower mouse"))}${line("Share button names", "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
+            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How Opensky should work with you", "", 'data-pg="inst"')}${line("One window only", S.set.one ? "Focus the window, open the bar with your shortcut and type “use this window”." : "Keep other windows out of view.", sw(S.set.one, "one", "One window only"))}${line(
+              "Action speed",
+              "",
+              seg(
+                "actionSpeed",
+                [
+                  ["slow", "Slow"],
+                  ["balanced", "Balanced"],
+                  ["fast", "Fast"],
+                ],
+                S.set.actionSpeed || "fast",
+              ),
+            )}${line("Share button names", "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
           );
         },
         cmds() {
@@ -4456,6 +4476,30 @@
                 "",
               )}</div><p class="tip">These happen right away, without your AI.</p>`,
             "more",
+          );
+        },
+        schedules() {
+          return page(
+            "Schedules",
+            `<p class="tip">Runs while Opensky is open and this computer is awake. Text tasks use ChatGPT.</p>${b1("Pause all")}<div class="two">${b1("Cancel", 'data-m="idle"')}${b2("New schedule", 'data-pg="scheduleEdit"')}</div>${link("Weekly writing exercise", "Monday · 09:00", "", 'data-pg="scheduleEdit"')}`,
+          );
+        },
+        scheduleEdit() {
+          return page(
+            "Schedule",
+            `<input class="field" aria-label="Name" value="Weekly writing exercise"><div class="two"><select class="field" aria-label="Schedule"><option>ChatGPT</option><option>Local reminder</option></select><select class="field" aria-label="Repeat"><option>Weekly</option></select></div><select class="field" aria-label="Weekly"><option>Monday</option></select><input class="field" type="time" aria-label="Time" value="09:00"><select class="field" aria-label="Skills"><option>Task or @skill name</option></select><textarea class="area" aria-label="Schedule details">Give me a writing exercise.</textarea><p class="tip">Asia/Kolkata</p><div class="two">${b1("Cancel", 'data-pg="schedules"')}${b2("Review", 'data-pg="scheduleReview"')}</div>`,
+          );
+        },
+        scheduleReview() {
+          return page(
+            "Review schedule",
+            `<p class="tip">Weekly writing exercise</p><p class="tip">Give me a writing exercise.</p><p class="tip">4 Jan 2027, 09:00<br>11 Jan 2027, 09:00<br>18 Jan 2027, 09:00 · Asia/Kolkata</p><p class="tip">Instructions go to ChatGPT automatically and may use your plan allowance. No desktop actions.</p><div class="two">${b1("Cancel", 'data-pg="schedules"')}${b2("Save", 'data-pg="schedules"')}</div>`,
+          );
+        },
+        scheduleError() {
+          return page(
+            "Schedules",
+            `<p class="tip">Couldn’t load schedules. Your existing data has not been changed.</p><div class="two">${b1("Cancel", 'data-m="idle"')}${b2("Try again", 'data-pg="schedules"')}</div>`,
           );
         },
         skills() {
@@ -6096,6 +6140,30 @@
               "Names the app that has it.",
               () => sett("keystaken"),
               "mac",
+            ],
+            [
+              "settings-schedules",
+              "Schedules",
+              "Automatic text tasks and their results.",
+              () => sett("schedules"),
+            ],
+            [
+              "settings-schedule-edit",
+              "Schedule",
+              "Edit a task or cancel without saving.",
+              () => sett("scheduleEdit"),
+            ],
+            [
+              "settings-schedule-review",
+              "Review schedule",
+              "Review automatic transmission before saving.",
+              () => sett("scheduleReview"),
+            ],
+            [
+              "settings-schedule-error",
+              "Schedules unavailable",
+              "Retry or cancel without changing saved data.",
+              () => sett("scheduleError"),
             ],
             [
               "settings-skills",

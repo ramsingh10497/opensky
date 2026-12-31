@@ -12,6 +12,7 @@ const {
   openHint,
   oneAtATime,
   maxRounds,
+  roundBudget,
   longPause,
 } = require("./commands");
 const look =
@@ -199,6 +200,7 @@ class Live {
     if (this.closed) return;
     this.interrupt();
     this.rounds = 0;
+    this.allows = roundBudget(this.progress);
     await this.respond(this.generation, text);
   }
   async respond(g, text) {
@@ -306,6 +308,7 @@ class Live {
       case "input_audio_buffer.committed":
         if (this.speaking !== this.generation) return;
         this.rounds = 0;
+        this.allows = roundBudget(this.progress);
         if (this.preview && Date.now() - this.preview.at < 500) {
           if (this.preview.frame !== this.uploaded)
             this.sendImage(this.preview.frame);
@@ -344,7 +347,7 @@ class Live {
           call?.type !== "function_call" ||
           call.status !== "completed" ||
           !call.call_id ||
-          this.rounds >= 20
+          this.rounds >= maxRounds
         )
           return;
         const g = this.generation;
@@ -410,7 +413,12 @@ class Live {
             throw Error("Duplicate or missing tool ID.");
           ids.add(call.call_id);
           try {
-            toolSteps(call, this);
+            const checked = toolSteps(call, this);
+            if (
+              calls.length > 1 &&
+              checked.some((step) => step.action === "terminal")
+            )
+              throw Error("Unsupported action");
           } catch (error) {
             // Nothing ran yet, so it can hear why and plan again, not twice in a row.
             if (
@@ -433,7 +441,7 @@ class Live {
         this.corrected = wrong && g;
         // Only the first call can use this picture.
         this.partly = this.bind && calls.length > 1 ? g : null;
-        if (++this.rounds > maxRounds) throw Error(longPause);
+        if (!this.allows(++this.rounds)) throw Error(longPause);
         for (const [i, call] of calls.entries()) {
           if (wrong || (this.bind && i > 0)) {
             this.seen.add(call.call_id);
