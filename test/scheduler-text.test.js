@@ -57,6 +57,20 @@ test("scheduled ChatGPT uses a fresh thread with no tools or screen and closes i
     .createHash("sha256")
     .update("test@example.invalid")
     .digest("hex");
+  class Switched extends Transport {
+    async request(method, args) {
+      if (method === "thread/start") this.changed = true;
+      if (this.changed && method === "account/read")
+        return {
+          account: { type: "chatgpt", email: "another@example.invalid" },
+        };
+      return super.request(method, args);
+    }
+  }
+  await assert.rejects(
+    textTask("Exercise", { Transport: Switched, account }),
+    /account changed/,
+  );
   await assert.rejects(
     textTask("Exercise", { Transport, account: "changed" }),
     /account changed/,

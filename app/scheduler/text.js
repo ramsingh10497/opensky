@@ -94,6 +94,10 @@ async function textTask(
       config: { mcp_servers, agents: { enabled: false } },
     });
     thread = start.thread.id;
+    // Thread setup may have outlived the sign-in originally reviewed.
+    if (signal?.aborted) throw Error("Cancelled");
+    if (account !== (await accountKey(server)))
+      throw Error("Scheduled account changed");
     if (signal?.aborted) throw Error("Cancelled");
     check?.();
     const started = await server.request("turn/start", {

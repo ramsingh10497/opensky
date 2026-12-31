@@ -228,6 +228,20 @@ class Scheduler {
           ))
       )
         throw Error("Task paused or busy");
+      if (action === "skip") {
+        if (task.next === null) throw Error("Schedule changed. Open it again.");
+        task.next = next(task.rule, task.next);
+        task.revision++;
+        // Already claimed work belongs to the current occurrence.
+        for (const run of state.runs)
+          if (
+            run.task === id &&
+            run.status === "claimed" &&
+            run.revision === revision
+          )
+            run.revision = task.revision;
+        return;
+      }
       for (const run of state.runs)
         if (run.task === id && ["claimed", "running"].includes(run.status))
           run.status = "cancelled";
@@ -237,10 +251,9 @@ class Scheduler {
       } else if (action === "pause") task.enabled = false;
       else if (action === "resume") {
         task.enabled = true;
-        task.next = next(task.rule, this.now());
-      } else if (action === "skip" && task.next !== null)
-        task.next = next(task.rule, task.next);
-      else if (action === "run") {
+        if (task.next !== null && task.next <= this.now())
+          task.next = next(task.rule, this.now());
+      } else if (action === "run") {
         state.runs.push({
           id: randomUUID(),
           task: id,
@@ -252,7 +265,7 @@ class Scheduler {
       }
       task.revision++;
     });
-    this.controllers.get(id)?.abort();
+    if (action !== "skip") this.controllers.get(id)?.abort();
     void this.timer.wake();
   }
 }

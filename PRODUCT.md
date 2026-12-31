@@ -936,7 +936,7 @@ Open Settings → Schedules or type or say “schedules” using local transcrip
 | --- | --- |
 | **SCHED-1** | Saving explicitly authorizes recurring transmission of the reviewed text to ChatGPT. A scheduled thread has no desktop tools or screen access. |
 | **SCHED-2** | Exact dates, intervals of at least 15 minutes, daily, weekdays, weekly and monthly times run automatically. Calendar times retain the original zone. A repeated DST hour runs once. A missing hour moves forward by the gap. Monthly dates skip months without that day. |
-| **SCHED-3** | Individual changes use revision checks. Restart never repeats an uncertain request. After sleep only the latest due occurrence is considered. Text tasks over 15 minutes late are marked missed. Local reminders can still arrive. |
+| **SCHED-3** | Individual changes use revision checks. Skip next leaves current work running. Pausing and resuming preserves skipped dates. Restart never repeats an uncertain request. After sleep only the latest due occurrence is considered. Text tasks over 15 minutes late are marked missed. Local reminders can still arrive. |
 | **SCHED-4** | Schedule content and results are encrypted locally. An unavailable secure storage backend blocks scheduling. No silent provider fallback. |
 | **SCHED-5** | Text tasks require the reviewed ChatGPT account. Editing, renaming, disabling, removing or replacing a linked skill blocks its existing schedule until reviewed again. Scheduling never grants desktop permissions. |
 

@@ -128,6 +128,44 @@ test("manual execution preserves the next due slot and skipping advances it once
   );
 });
 
+test("Skip next leaves the current run intact and survives pause and resume", async (t) => {
+  const started = Promise.withResolvers();
+  const result = Promise.withResolvers();
+  const f = setup(t, {
+    run: (_, opts) => {
+      started.resolve(opts.signal);
+      return result.promise;
+    },
+  });
+  const id = await f.service.save(draft);
+  f.time(draft.rule.at);
+  const running = f.service.start();
+  const signal = await started.promise;
+  await f.service.change(id, "skip", 1);
+  result.resolve("Current answer");
+  await running;
+  assert.equal(signal.aborted, false);
+  assert.equal(f.service.list().runs[0].result, "Current answer");
+  await f.service.change(id, "pause", 2);
+  await f.service.change(id, "resume", 3);
+  assert.equal(
+    f.service.list().tasks[0].next,
+    draft.rule.at + 2 * draft.rule.every,
+  );
+});
+
+test("resume cannot resurrect a skipped one-time schedule", async (t) => {
+  const f = setup(t);
+  const id = await f.service.save({
+    ...draft,
+    rule: { kind: "once", at: draft.rule.at },
+  });
+  await f.service.change(id, "skip", 1);
+  await f.service.change(id, "pause", 2);
+  await f.service.change(id, "resume", 3);
+  assert.equal(f.service.list().tasks[0].next, null);
+});
+
 test("deletion aborts a pending provider and a late result stays deleted", async (t) => {
   const started = Promise.withResolvers(),
     result = Promise.withResolvers();
