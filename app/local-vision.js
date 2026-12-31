@@ -168,6 +168,28 @@ function marker(content, text) {
   ]);
 }
 
+// The same click, at the place that it chose in the close-up. Only the place can
+// change, and a reason to ask stays. If it didn't find the thing there, the click
+// from the full screen counts.
+function closer(view, first, steps) {
+  let found;
+  try {
+    if (steps.length === 1 && /click$/.test(steps[0]?.action))
+      [found] = view.resolve(steps).steps;
+  } catch {}
+  const { x, y, effect } = found ?? first;
+  return {
+    steps: validate([
+      {
+        ...first,
+        x,
+        y,
+        effect: first.effect === "none" ? effect : first.effect,
+      },
+    ]),
+  };
+}
+
 class LocalVision {
   constructor(_, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -203,7 +225,7 @@ class LocalVision {
     this.speech.push(bytes);
   }
   async complete(messages, point, signal, options = {}) {
-    const { textOnly = false, schema = strict(this) } = options;
+    const { textOnly = false, schema } = options;
     const { studio, here } = this;
     const own = here && (await this.server());
     const url = here
@@ -223,7 +245,10 @@ class LocalVision {
             ? {
                 response_format: {
                   type: "json_schema",
-                  json_schema: { name: "reply", schema },
+                  json_schema: {
+                    name: "reply",
+                    schema: schema ?? strict(this),
+                  },
                 },
               }
             : {}),
@@ -231,7 +256,7 @@ class LocalVision {
         }
       : {
           ...common,
-          ...(point || textOnly ? {} : { format: format(this) }),
+          ...(point || textOnly ? {} : { format: schema ?? format(this) }),
           // Thinking models (qwen3.5) would spend the token budget reasoning
           // and return no answer. Models without thinking accept false.
           think: false,
@@ -287,6 +312,15 @@ class LocalVision {
     if (requestSignal.aborted) throw requestError();
     const choice = data?.choices?.[0];
     const message = studio ? choice?.message : data?.message;
+    // A local server can return HTTP 200 and leave a plan in a failed reply.
+    if (
+      data?.error != null ||
+      data?.type === "error" ||
+      choice?.error != null ||
+      message?.error != null ||
+      message?.refusal
+    )
+      throw Error("Invalid local model response.");
     if (typeof message?.content !== "string")
       throw Error("Missing local model response.");
     // A token limit can leave parseable JSON or coordinates. Older servers
@@ -377,8 +411,12 @@ class LocalVision {
       }
       const view = new View(this);
       let box,
+        // The first click gets a closer look before it's sent. Later ones depend
+        // on what happened before, which a part of the screen doesn't show.
+        aim,
+        aimed = false,
         rejected = false,
-        acted = false,
+        lastRan = false,
         retry;
       const past = [];
       for (let i = 0; i < maxRounds; i++) {
@@ -404,18 +442,28 @@ class LocalVision {
         if (signal.aborted) return;
         const { image, prompt: mode, hint } = shot;
         box = undefined;
+        const again = aim;
+        aim = undefined;
+        // This is still the step from the round before.
+        if (again) i--;
+        const first = view.region && again;
         if (
           typeof image !== "string" ||
           !image.startsWith("data:image/") ||
           !image.includes(",")
         )
           throw Error("Missing screen image.");
-        const frame = this.sized(image);
+        const frame = first
+          ? (this.larger?.(image) ?? image)
+          : this.sized(image);
         const prompt = target
           ? "Point to the center of the " +
             target +
             " in this screenshot. Return only one [x,y] pair, normalized from 0 to 1000 with origin at the top left. No explanation or markdown."
           : retry ||
+            // The same question about a smaller part. It's confused by hearing
+            // that this is a close-up.
+            again?.prompt ||
             mode ||
             (i ? "Here is the updated screen. Continue only if needed." : text);
         retry = undefined;
@@ -461,22 +509,48 @@ class LocalVision {
         const { answer, steps } = reply ?? {};
         if (!Array.isArray(steps) || typeof answer !== "string")
           throw Error("Invalid model response.");
-        if (!steps.length) {
-          if (!acted && !answer.trim())
+        if (!steps.length && !first) {
+          if (!lastRan && !answer.trim()) {
+            if (past.length || view.unsent)
+              return this.done("Paused. Ask to continue.");
             throw Error("Missing local model response.");
+          }
           return this.answer(text, answer);
         }
+        // An earlier step can't stand in for a rejected or unsent one.
+        lastRan = false;
         await beforeAction?.();
         if (signal.aborted) return;
         messages[messages.length - 1] = { role: "user", content: prompt };
         messages.push({ role: "assistant", content });
         let checked;
         try {
-          const next = view.resolve(steps);
+          const next = first
+            ? closer(view, first.step, steps)
+            : view.resolve(steps);
           rejected = false;
           box = next.box;
           if (box) continue;
           checked = next.steps;
+          const [step] = checked;
+          if (first) {
+            const [x, y] = [step.x, step.y].map(Math.round);
+            messages.at(-1).content = JSON.stringify({
+              ...(!this.here && { answer: "" }),
+              steps: [{ ...step, x, y }],
+            });
+          } else if (
+            !aimed &&
+            !this.pace?.slow &&
+            checked.length === 1 &&
+            /click$/.test(step.action) &&
+            (box = view.aim(this.closer?.(step)))
+          ) {
+            aimed = true;
+            aim = { step, prompt };
+            messages.splice(-2);
+            continue;
+          }
         } catch (e) {
           if (rejected && view.leave(e)) {
             rejected = false;
@@ -510,8 +584,8 @@ class LocalVision {
           );
         const result = await view.act(checked);
         if (signal.aborted) return;
-        if (!view.unsent) past.push(comparison);
-        acted = true;
+        lastRan = !view.unsent;
+        if (lastRan) past.push(comparison);
         if (result) messages.push({ role: "user", content: result });
       }
       throw Error(longPause);
