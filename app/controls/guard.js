@@ -229,6 +229,7 @@ class Guard {
       !patchMatches(old, now, { action: "type" }, area),
     smallChange = () => false,
     movement,
+    tickingRegion,
     scrollChanged,
     showLabel,
     delay = wait,
@@ -264,6 +265,7 @@ class Guard {
       leftText,
       smallChange,
       movement,
+      tickingRegion,
       scrollChanged,
       showLabel,
       delay,
@@ -664,7 +666,11 @@ class Guard {
       hands: frame === this.newest ? this.newestHands : null,
       app: this.front()?.id,
     });
-    const capture = (this.capture = { observation: current, used: false });
+    const capture = (this.capture = {
+      observation: current,
+      used: false,
+      foreground: this.inFront(),
+    });
     if (share !== true) {
       // An unshared map is speculative. Keep a rejection for its consumer
       // without letting a cancelled, unused lookup escape the session.
@@ -910,10 +916,15 @@ class Guard {
     const near = (other) => item && Math.abs(other.y - item.y) < 300;
     const around = items.filter(near).map(({ name }) => name);
     const kind = review ? cost(step, { item, around, app }) : null;
-    // Clicking Allow, or pressing its shortcut, is the person's doing too, but
-    // it changes nothing else. A long text takes a few presses.
+    const before = { frame, target: item?.target };
     let allowed;
     if (review && (requireReview || this.asks(step, item, kind))) {
+      // No accessible control and several controls at the same point are
+      // different cases. Never turn the latter into a coordinate approval.
+      if (!item && items.some((other) => hit([other], step.x, step.y))) stale();
+      const bound = this.observation;
+      const single = !background && step.action === "click";
+      const window = single && (capture?.foreground ?? this.inFront());
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
@@ -932,16 +943,43 @@ class Guard {
       allowed = answer;
       this.answered = true;
       signal.throwIfAborted();
+      if (single) {
+        // The answer itself is already counted. Keep the original window
+        // and view through dismissal, extra observations and dispatch.
+        const answeredAt = this.hands();
+        before.reviewed = async () => {
+          signal.throwIfAborted();
+          await check();
+          if (!(await this.idle(answeredAt, this.hands()))) stale();
+          signal.throwIfAborted();
+          if (
+            this.observation !== bound ||
+            (window && this.inFront() !== window) ||
+            (app && this.front()?.id !== app.id)
+          )
+            stale();
+        };
+        if (window && answeredAt.clicks != null && answeredAt.strokes != null) {
+          before.verify = before.reviewed;
+          if (item) before.watch = before.reviewed;
+        }
+      }
       await this.delay(85);
       signal.throwIfAborted();
       await check(true);
       // The question was about this app. Never answer it in another one.
-      if (app && this.front()?.id !== app.id) stale();
+      if (window && this.inFront() !== window) stale();
+      const current = app && this.front();
+      if (app && !current && before.verify) {
+        // The process name can be unavailable while the panel closes.
+        // Take one more reading only with the original window still in front.
+        await this.delay(50);
+        await before.verify();
+      } else if (app && current?.id !== app.id) stale();
       // It also quoted words from one window, so the key must go to that one.
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
     }
-    const before = { frame, target: item?.target };
     // Someone chose or allowed exactly this one, so no other one will do.
     before.exact = !!(goal || allowed || background || observation?.exact);
     before.unique = item?.unique;
@@ -1020,7 +1058,8 @@ class Guard {
         this.aimed = at;
       }
       const same =
-        this.patchMatches(frame, now, step, area) ||
+        (!before.place.tickingRegion &&
+          this.patchMatches(frame, now, step, area)) ||
         (await this.lively(before, step, now, area));
       if (same) break;
       if (same === null) looks = 1;
@@ -1053,16 +1092,16 @@ class Guard {
     // the helper's last check before sending, not while waiting for the reply.
     const verify = () => (before.verify ?? check)();
     await verify();
-    // A referenced control must still answer after review. Only controls
-    // without a native press use a pointer, with one last identity check
-    // after any cursor movement. Pixels alone are never enough here.
-    if (goal) {
+    // A reference and a reviewed pointer click with a known control need
+    // one last identity check after moving the cursor. A native press checks
+    // its own hit point and can still come back as pointer-only on Windows.
+    if (goal || (item && before.reviewed && before.verify)) {
       const confirm = async () => {
         if ((await this.access.run("matches", item.target)) !== true) stale();
         await verify();
         signal.throwIfAborted();
       };
-      if (centerButton(step, item)) await confirm();
+      if (goal && centerButton(step, item)) await confirm();
       else
         before.confirm = async (place) => {
           const { x, y, width, height } = item.target.control;
@@ -1130,7 +1169,7 @@ class Guard {
       // Require the same control again at the final pointer check. A slow
       // helper and a matching picture alone cannot substitute for that answer.
       if (ok === "pointer") {
-        const watch = before.watch ?? this.watchClick(check);
+        const watch = before.watch ?? this.watchClick(before.verify ?? check);
         if (!watch) stale();
         return { ...before, verify: watch };
       }
@@ -1142,7 +1181,7 @@ class Guard {
         throw Error(
           "Paused · Couldn’t confirm this button. No second click was sent.",
         );
-      return { pressed: true, hands };
+      return { pressed: true, hands, place: before.place };
     }
     return before;
   }
@@ -1207,9 +1246,17 @@ class Guard {
   // An icon can briefly redraw while a typed or spoken request is pending.
   // Take at most one extra look across both pre-click checks. Never change the
   // reference picture or accept a late answer about the original control.
-  async painted(before, step) {
+  async painted(before, step, previous) {
     const { watch, target, frame } = before;
-    if (!watch || before.verify) return false;
+    if (!watch || (before.verify && !before.reviewed)) return false;
+    // The initial review already waits for the panel to disappear. At the
+    // final check only a repaint outside the approved control can settle.
+    if (
+      before.reviewed &&
+      (!previous || !this.patchMatches(frame, previous, step, before.place.box))
+    )
+      return false;
+    before.watch = null;
     before.verify = watch;
     await watch();
     await this.delay(100 + this.lag);
@@ -1249,7 +1296,29 @@ class Guard {
       found = compare(frame);
     }
     place.movement = found;
-    return !!place.movement;
+    if (found) return true;
+    // Only an approved, identified foreground control can use the slower
+    // comparison. Observe two ticks, without sending or retrying any input.
+    if (!before.reviewed || !before.target || !this.tickingRegion) return false;
+    const sample = this.tickingRegion(step, place.box, before.frame);
+    if (!sample) return false;
+    before.verify = before.reviewed;
+    const start = performance.now();
+    for (let i = 0; i <= 15; i++) {
+      if (i) await this.delay(150);
+      await before.verify();
+      const picture = await this.read();
+      await before.verify();
+      const elapsed = performance.now() - start;
+      if (elapsed > 3000) return false;
+      const match = sample(picture, elapsed);
+      if (match === null) return false;
+      if (match) {
+        place.tickingRegion = match;
+        return true;
+      }
+    }
+    return false;
   }
   // Whether the step can go ahead on such a place. The control or the box has to
   // look the same, or what's right at the pointer if the app names neither. If a
@@ -1260,6 +1329,13 @@ class Guard {
   async lively(before, step, now, area) {
     const { frame, target, place } = before;
     const { movement, ordinary, background, clicked } = place ?? {};
+    if (place?.tickingRegion) {
+      if (!place.tickingRegion(now)) stale();
+      const same = await this.access.run("matches", target);
+      await before.verify();
+      if (same !== true) stale();
+      return true;
+    }
     if (!movement || (keys(step) && !(clicked ? area : area?.field)))
       return false;
     if (!ordinary && !movement.rest(frame, now)) return false;
@@ -1545,14 +1621,19 @@ class Guard {
     const now = await this.read();
     signal.throwIfAborted();
     if (
-      !this.patchMatches(frame, now, step, area) &&
+      (before.place?.tickingRegion ||
+        !this.patchMatches(frame, now, step, area)) &&
       !(await this.lively(before, step, now))
     ) {
       if (same === "late") stale();
-      if (!(await this.painted(before, step))) {
+      if (!(await this.painted(before, step, now))) {
         await this.watchPlace(before, step);
         let fine = false;
-        for (let i = 0; i < 4 && before.place?.movement; i++) {
+        for (
+          let i = 0;
+          i < 4 && (before.place?.movement || before.place?.tickingRegion);
+          i++
+        ) {
           if (i) await this.delay(100);
           signal.throwIfAborted();
           await (before.verify ?? before.place.check)();
@@ -1565,8 +1646,24 @@ class Guard {
       }
     }
     if (before.focus) {
-      const current = await this.focused();
+      let current = await this.focused();
       signal.throwIfAborted();
+      // A temporarily unavailable reader is different from an answer naming
+      // another window. Re-read only the former, then check the picture again.
+      if (!current && before.reviewed) {
+        before.verify = before.reviewed;
+        for (let i = 0; !current && i < 2; i++) {
+          await before.verify();
+          await this.delay(50);
+          await before.verify();
+          current = await this.focused();
+          signal.throwIfAborted();
+        }
+        if (!current || !sameWindow(current, before.focus)) stale();
+        const fresh = await this.read();
+        await before.verify();
+        if (!this.patchMatches(frame, fresh, step, area)) stale();
+      }
       if (
         !before.exact &&
         current?.window &&
@@ -1630,6 +1727,7 @@ class Guard {
       settle = false,
       hand,
       target,
+      tickingRegion,
       checkTakeover,
       still,
     } = {},
@@ -1691,7 +1789,9 @@ class Guard {
         });
       return (
         frame === earlier ||
-        (local && this.patchMatches(earlier, frame, step)) ||
+        (local &&
+          (this.patchMatches(earlier, frame, step) ||
+            tickingRegion?.(frame))) ||
         (scrolling && !scrolled) ||
         (field && !this.leftText(earlier, frame, field, step.text))
       );
@@ -1728,7 +1828,16 @@ class Guard {
       step.action === "click" &&
       target?.control?.role === "tab" &&
       target.control.state === false;
-    const turned = () => !this.patchMatches(earlier, frame, { action: "wait" });
+    // The same ticking pixels that did not invalidate the approval cannot
+    // prove the click worked, even if they change again after dispatch.
+    const turned = (picture = frame) =>
+      !this.patchMatches(
+        earlier,
+        picture,
+        { action: "wait" },
+        null,
+        tickingRegion?.(picture) ? step : null,
+      );
     // Keys can take a moment to show, such as the first shortcut after an app
     // starts. Giving up too early would drop the steps that come after them.
     // Where nobody counts the person's clicks, a late change could be theirs.
@@ -1952,6 +2061,7 @@ class Guard {
       !this.strayed &&
       !!whole &&
       sameWindow((await observation.focus) ?? {}, at) &&
+      (!tickingRegion || !tickingRegion(frame)) &&
       shows();
     signal.throwIfAborted();
     this.unseen = (same && !sent) || unconfirmed;
@@ -1973,8 +2083,7 @@ class Guard {
             if (clicks !== now.clicks || strokes !== now.strokes) return null;
             if (scrolling || field) return unchanged(later) ? null : "certain";
             if (local && !unchanged(later)) return "here";
-            if (this.patchMatches(earlier, later, { action: "wait" }))
-              return null;
+            if (!turned(later)) return null;
             return local ? "elsewhere" : "here";
           }
         : null;

@@ -52,7 +52,8 @@ function loadReview() {
   );
   return module.exports;
 }
-const { patchMatches, leftText, smallChange, movement } = loadReview();
+const { patchMatches, leftText, smallChange, movement, tickingRegion } =
+  loadReview();
 
 // Places are in the units of the screen, as the system reports them.
 const box = (x, y, width, height) => ({ x, y, width, height });
@@ -138,12 +139,13 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     leftText,
     smallChange,
     movement,
+    tickingRegion,
     longest: () => desk.longest,
     approve: async () => approve(desk),
     showLabel() {},
-    delay: async () => {
+    delay: async (ms) => {
       desk.waits++;
-      desk.onWait?.(desk.waits);
+      desk.onWait?.(desk.waits, ms);
     },
     reviewMode: () => (time.review ? "all" : "never"),
     front: () => ({ id: desk.app ?? "browser" }),
@@ -2081,8 +2083,290 @@ Object.assign(places, {
   label: box(960, 442, 80, 16),
   row: box(770, 430, 130, 40),
   gif: box(1090, 400, 100, 100),
+  seconds: box(1110, 420, 24, 24),
+  cover: box(1060, 428, 26, 42),
 });
 const button = { action: "click", x: (1000 * 1000) / 1440, y: 500 };
+// From the original one-use picture through review, dispatch and feedback.
+// Both the native button and pointer drivers here only paint a new picture.
+async function reviewedClick({
+  role = "link",
+  tick = true,
+  allow = true,
+  overlap = false,
+} = {}) {
+  const { bindScreen } = require("../app/controls/detail");
+  let time = 0;
+  const desk = desktop({
+    time: { review: true },
+    approve() {
+      desk.reviews++;
+      if (!allow) return false;
+      desk.clicks++;
+      time = 1000;
+      desk.approved?.();
+      return { clicks: 1, strokes: 0 };
+    },
+  });
+  const { guard } = desk;
+  desk.reviews = desk.sent = 0;
+  desk.windowId = 13;
+  guard.inFront = () => desk.windowId;
+  guard.tickingRegion = (...args) => {
+    const sample = tickingRegion(...args);
+    const start = time;
+    return sample && ((picture) => sample(picture, time - start));
+  };
+  const send = () => {
+    desk.sent++;
+    if (!desk.noEffect) desk.draw("browser", 110);
+  };
+  desk.run = async (op, target) => {
+    if (op === "snapshot" && role) {
+      const control = { role, name: "Send", id: "original", ...places.start };
+      return {
+        window: "browser",
+        controls: overlap ? [control, { ...control, id: "other" }] : [control],
+      };
+    }
+    if (op === "matches") return desk.same ?? true;
+    if (op === "press") {
+      await target.check();
+      if (desk.same === false) return "changed";
+      send();
+      return true;
+    }
+  };
+  desk.draw("start", 180);
+  desk.draw("label", 20);
+  desk.draw("seconds", 20);
+  await desk.look();
+  desk.onWait = (_, ms) => {
+    time += ms;
+    desk.during?.(time);
+  };
+  desk.onRead = () => {
+    if (tick && (tick !== "late" || desk.reads > 1))
+      desk.draw(
+        "seconds",
+        [20, 70, 120, 170, 220][Math.min(4, Math.floor(time / 1000))],
+      );
+  };
+  const act = bindScreen(guard.observation.frame, {
+    guard,
+    shared: () => ({ id: 1, bounds, scaleFactor: 1, rotation: 0 }),
+    reviewCount: () => desk.reviews,
+    act: async ([step], _, check) => {
+      const before = await guard.before(step, check);
+      if (!before.pressed) {
+        desk.beforePointer?.();
+        await guard.recheck(before, step);
+        await (before.verify ?? check)();
+        await before.confirm?.({ x: 1000, y: 450 });
+        send();
+      }
+      return guard.after(step, false, {
+        arrived: !before.pressed,
+        handed: !!before.pressed,
+        settle: true,
+        hand: { ...guard.hands(), own: {} },
+        tickingRegion: before.place?.tickingRegion,
+      });
+    },
+  });
+  desk.go = () => act([button]);
+  return desk;
+}
+
+test("a brief repaint beside the approved link at the last check can settle before dispatch", async () => {
+  const desk = await reviewedClick({ tick: false });
+  desk.onRead = (n) => {
+    desk.draw("clock", n * 40); // outside the click patch
+    desk.draw("seconds", n === 2 ? 140 : 20); // inside, beside the link
+  };
+  await desk.go();
+  assert.equal(desk.reviews, 1);
+  assert.equal(desk.sent, 1);
+  await assert.rejects(desk.go(), changed);
+  assert.equal(desk.sent, 1);
+});
+
+test("the extra look cannot clear an obstructed or relabelled target, or a changed row", async () => {
+  for (const part of ["cover", "label", "row"]) {
+    const desk = await reviewedClick({ tick: false });
+    const original = desk.shades;
+    desk.onRead = (n) => {
+      if (n === 2) desk.draw(part, 120);
+      // Even brief changes to the control itself cannot use repaint recovery.
+      if (n === 3 && part !== "row") desk.shades = original;
+    };
+    await assert.rejects(desk.go(), changed, part);
+    assert.equal(desk.sent, 0);
+  }
+});
+
+test("a repaint still needs the original control, view and uninterrupted approval", async () => {
+  for (const interrupt of [
+    (d) => (d.same = false),
+    (d) => (d.same = "late"),
+    (d) => d.guard.observe(d.picture()),
+    (d) => d.windowId++,
+    (d) => d.strokes++,
+    (d) => d.guard.reset(),
+  ]) {
+    const desk = await reviewedClick({ tick: false });
+    desk.onRead = (n) => {
+      if (n !== 2) return;
+      desk.draw("seconds", 140);
+      desk.during = () => {
+        desk.draw("seconds", 20);
+        interrupt(desk);
+      };
+    };
+    await assert.rejects(desk.go(), /target changed|aborted/i);
+    assert.equal(desk.sent, 0);
+    assert.equal(desk.reviews, 1);
+  }
+});
+
+test("an approved click cannot fall back to coordinates for overlapping controls", async () => {
+  const desk = await reviewedClick({ tick: false, overlap: true });
+  await assert.rejects(desk.go(), changed);
+  assert.equal(desk.sent, 0);
+});
+
+test("a still picture cannot carry approval across a new view, input or another window of the same app", async () => {
+  for (const change of [
+    (desk) => desk.guard.observe(desk.picture()),
+    (desk) => desk.clicks++,
+    (desk) => desk.strokes++,
+    (desk) => desk.windowId++,
+  ]) {
+    const desk = await reviewedClick({ tick: false });
+    desk.beforePointer = () => change(desk);
+    await assert.rejects(desk.go(), changed);
+    assert.equal(desk.sent, 0);
+  }
+});
+
+test("approved clicks dispatch once beside a one-second counter", async () => {
+  for (const role of ["link", "button"]) {
+    for (const tick of [false, true, ...(role === "link" ? ["late"] : [])]) {
+      const desk = await reviewedClick({ role, tick });
+      await desk.go();
+      assert.equal(desk.reviews, 1);
+      assert.equal(desk.sent, 1);
+      assert.equal(desk.guard.unverified, false);
+      await assert.rejects(desk.go(), changed);
+      assert.equal(desk.sent, 1);
+    }
+  }
+});
+
+test("approved clicks still require the original control and context beside a counter", async () => {
+  for (const change of [
+    (d) => d.draw("label", 120),
+    (d) => d.draw("row", 120),
+    (d) => d.draw("cover", 120),
+    (d) => (d.same = false),
+    (d) => (d.same = "late"),
+    (d) => (d.windowId = 14),
+    (d) => d.clicks++,
+    (d) => d.strokes++,
+  ]) {
+    const desk = await reviewedClick();
+    desk.during = (time) => {
+      if (time >= 1750) change(desk);
+    };
+    await assert.rejects(desk.go(), changed);
+    assert.equal(desk.sent, 0);
+  }
+});
+
+test("approved clicks wait for a missing focus reading but never accept a different window", async () => {
+  for (const switched of [false, true]) {
+    const desk = await reviewedClick({ role: null, tick: false });
+    const read = desk.guard.focused.bind(desk.guard);
+    let count = 0;
+    desk.guard.focused = () =>
+      count++ === 0 ? (switched ? { window: "other" } : null) : read();
+    if (switched) await assert.rejects(desk.go(), changed);
+    else await desk.go();
+    assert.equal(desk.sent, switched ? 0 : 1);
+  }
+});
+
+test("focus recovery still blocks missing identity, a redraw or input during dismissal", async () => {
+  for (const reason of ["missing", "redraw", "input", "window"]) {
+    const desk = await reviewedClick({ role: null, tick: false });
+    const read = desk.guard.focused.bind(desk.guard);
+    let count = 0;
+    desk.guard.focused = () => {
+      if (!count++ || reason === "missing") return null;
+      if (reason === "redraw") desk.draw("cover", 40);
+      if (reason === "window") desk.windowId++;
+      return read();
+    };
+    if (reason === "input") desk.during = () => desk.clicks++;
+    await assert.rejects(desk.go(), changed);
+    assert.equal(desk.sent, 0);
+    assert.ok(count <= 3);
+  }
+});
+
+test("a ticking counter alone cannot verify an approved click", async () => {
+  for (const role of ["link", "button"]) {
+    const desk = await reviewedClick({ role });
+    desk.noEffect = true;
+    await desk.go();
+    assert.equal(desk.sent, 1);
+    assert.equal(desk.guard.unverifiedClick, true);
+    await assert.rejects(desk.go(), changed);
+    assert.equal(desk.sent, 1);
+  }
+});
+
+test("an approval never survives a blocked final check or a takeover", async () => {
+  const denied = await reviewedClick({ allow: false });
+  await assert.rejects(denied.go(), /cancelled/);
+  assert.equal(denied.sent, 0);
+  assert.equal(denied.reads, 0);
+  for (const last of [
+    (d) => d.draw("cover", 40),
+    (d) => d.draw("label", 120),
+    (d) => (d.same = false),
+    (d) => (d.windowId = 14),
+    (d) => d.clicks++,
+  ]) {
+    const desk = await reviewedClick();
+    desk.beforePointer = () => last(desk);
+    await assert.rejects(desk.go(), changed);
+    assert.equal(desk.sent, 0);
+    assert.equal(desk.reviews, 1);
+  }
+  const stopped = await reviewedClick();
+  stopped.during = (time) => {
+    if (time >= 1900) stopped.guard.reset();
+  };
+  await assert.rejects(stopped.go(), { name: "AbortError" });
+  assert.equal(stopped.sent, 0);
+});
+
+test("a static update, a single transition or an unidentifiable target cannot qualify", async () => {
+  for (const role of ["link", null]) {
+    for (const end of [1000, 2000, ...(role ? [] : [Infinity])]) {
+      const desk = await reviewedClick({ role });
+      desk.during = (time) => {
+        if (time > end) desk.onRead = null;
+      };
+      desk.approved = () => desk.draw("seconds", 70);
+      await assert.rejects(desk.go(), changed);
+      assert.equal(desk.sent, 0);
+      assert.ok(desk.reads < 30);
+    }
+  }
+});
+
 async function lively({
   moves = ["waves"],
   over = { start: 200, label: 20 },
