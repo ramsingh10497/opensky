@@ -111,6 +111,100 @@ const apart = (a, b, i) =>
   Math.abs(a[i + 2] - b[i + 2]);
 const differs = (a, b, i) => apart(a, b, i) > 84;
 
+// A seconds display can stand still throughout the short animation check.
+// Learn its location only from changes BETWEEN fresh pictures. The difference
+// from the approved picture is never evidence that a region is moving.
+function tickingRegion(step, box, frame) {
+  const original = nativeImage.createFromDataURL(frame);
+  const size = original.getSize();
+  if (!size.width || !size.height) return;
+  const patch = placeOf(size, step);
+  const target = placeOf(size, step, box);
+  // Require a view of the entire control, including its outline.
+  if (
+    target.x < patch.x ||
+    target.y < patch.y ||
+    target.x + target.width > patch.x + patch.width ||
+    target.y + target.height > patch.y + patch.height
+  )
+    return;
+  const pixels = (picture) => {
+    if (!picture) return;
+    const image = nativeImage.createFromDataURL(picture);
+    const { width, height } = image.getSize();
+    if (width !== size.width || height !== size.height) return;
+    return image.crop(patch).toBitmap();
+  };
+  const approved = original.crop(patch).toBitmap();
+  // A single compact change to one side of the control. Even a partial
+  // overlap, a second update elsewhere or a changed caption rules this out.
+  const delta = (a, b) => {
+    if (!a?.length || b?.length !== a.length) return false;
+    let left = Infinity,
+      top = Infinity,
+      right = -1,
+      bottom = -1;
+    for (let i = 0; i < a.length; i += 4) {
+      if (!differs(a, b, i)) continue;
+      const x = patch.x + ((i / 4) % patch.width);
+      const y = patch.y + Math.floor(i / 4 / patch.width);
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+      if (right - left >= 48 || bottom - top >= 32) return false;
+    }
+    if (right < 0) return null;
+    if (
+      left < target.x + target.width &&
+      right >= target.x &&
+      top < target.y + target.height &&
+      bottom >= target.y
+    )
+      return false;
+    return { left, top, right, bottom };
+  };
+  // Different digits occupy slightly different parts of the same cell.
+  const within = (a, b) =>
+    a === null ||
+    !!(
+      a &&
+      b &&
+      a.left >= b.left - 3 &&
+      a.right <= b.right + 3 &&
+      a.top >= b.top - 3 &&
+      a.bottom <= b.bottom + 3
+    );
+  let last, tick, since;
+  return (picture, elapsed) => {
+    const now = pixels(picture);
+    const difference = delta(approved, now);
+    if (difference === false || (tick && !within(difference, tick)))
+      return null;
+    const change = last && delta(last, now);
+    last = now;
+    if (change === false) return null;
+    if (!change) return;
+    if (!within(difference, change)) return null;
+    if (!tick) {
+      tick = change;
+      since = elapsed;
+      return;
+    }
+    if (
+      elapsed - since < 600 ||
+      elapsed - since > 1400 ||
+      !within(change, tick) ||
+      !within(tick, change)
+    )
+      return null;
+    return (current) => {
+      const diff = delta(approved, pixels(current));
+      return within(diff, tick) && within(diff, change);
+    };
+  };
+}
+
 // A game, a video or a lively page never stands still, so its picture can't stay
 // the same. Give the returned function one picture after the other. It answers
 // null if the place came to rest, as it does after a notification slid in, and
@@ -511,6 +605,7 @@ module.exports = {
   leftText,
   smallChange,
   movement,
+  tickingRegion,
   reviewing: () => !!pending,
   reviewCount: () => counter,
 };

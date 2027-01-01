@@ -185,6 +185,7 @@ const {
   leftText,
   smallChange,
   movement,
+  tickingRegion,
   reviewing,
   reviewCount,
 } = require("./controls/review");
@@ -765,6 +766,7 @@ const guard = new Guard({
   leftText,
   smallChange,
   movement,
+  tickingRegion,
 });
 function reviewMode() {
   return reviewLevel(config);
@@ -3298,6 +3300,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         settle: true,
         hand,
         target: before.target,
+        tickingRegion: before.place?.tickingRegion,
         // Another window can get the keyboard while the page still moves. So it
         // can between a click and the text for it.
         checkTakeover:

@@ -1611,6 +1611,80 @@ test("a press by the app itself counts when only the rest of the window changes"
   }
 });
 
+test("an approved click survives a missing app name only in the original window", async (t) => {
+  for (const outcome of [
+    "same",
+    "missing",
+    "other app",
+    "other window",
+    "input",
+    "stop",
+  ]) {
+    const desk = scaled(t);
+    desk.app = "Editor.exe";
+    let reviews = 0;
+    desk.onAnswer = () => {
+      reviews++;
+      desk.clicks++; // Allow itself
+      // Windows can still name the foreground window while its process
+      // name is unavailable. The picture never changes in this test.
+      desk.app = "";
+      desk.later(100, () => {
+        if (outcome !== "missing") desk.app = "Editor.exe";
+        if (outcome === "other app") desk.app = "Other.exe";
+        if (outcome === "other window") desk.front = "another editor";
+        if (outcome === "input") desk.clicks++;
+        if (outcome === "stop") desk.api.stop();
+      });
+    };
+    const run = desk.api.bound([click]);
+    if (outcome === "same") {
+      await run;
+      assert.deepEqual(desk.sent, [{ x: 1280, y: 720 }]);
+    } else {
+      await assert.rejects(
+        run,
+        outcome === "stop" ? /aborted|Cancelled/ : /target changed/,
+      );
+      assert.deepEqual(desk.sent, [], outcome);
+    }
+    assert.equal(reviews, 1);
+  }
+});
+
+test("approved pointer clicks still need the original control after the mouse arrives", async (t) => {
+  for (const role of ["link", "button"]) {
+    for (const match of [true, false, null, "late"]) {
+      const desk = scaled(t);
+      const control = {
+        id: "original",
+        role,
+        name: "Send",
+        x: 1220,
+        y: 700,
+        width: 120,
+        height: 40,
+      };
+      desk.snapshot = () => ({ window: "editor", controls: [control] });
+      desk.press = () => "pointer"; // The app has no native press.
+      desk.matches = ({ control: expected }) => {
+        assert.equal(expected.id, control.id);
+        return desk.at.x === 1280 ? match : true;
+      };
+      const run = desk.api.bound([click]);
+      if (match === true) {
+        await run;
+        assert.deepEqual(desk.sent, [{ x: 1280, y: 720 }]);
+      } else {
+        await assert.rejects(run, /target changed/);
+        assert.deepEqual(desk.sent, []);
+      }
+      assert.equal(desk.proposal.item.target.control.id, control.id);
+      assert.deepEqual(desk.at, { x: 1, y: 1 });
+    }
+  }
+});
+
 test("a change in the physical monitor during approval prevents the click", async (t) => {
   for (const update of [
     null,
