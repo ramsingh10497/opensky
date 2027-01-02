@@ -1,5 +1,9 @@
 # Every step
 
+Settings → Memory (`settings-memory`) starts with local history and recall off. Choose a chat to review, rename or explicitly continue (`settings-memory-chat`), or edit saved preferences (`settings-memory-note`). Cancel leaves data unchanged. Removing a chat, note or all history has a second step (`settings-memory-clear`). A failed read offers retry or cancel (`settings-memory-error`). Continuing waits for fresh input.
+
+At 40 notes, Saved memories explains how to free a slot in place of New memory. Editing and deleting still work. If a preference could not fit, the reply (`bar-reply`) includes that warning. Delete a note, then repeat the preference to save it.
+
 Schedules use `settings-schedules`, `settings-schedule-edit`, `settings-schedule-review` and `settings-schedule-error`. Open Settings → Schedules, create or edit a task, review its next dates and provider, then explicitly Save. Cancel returns without saving. Failed reads preserve the existing file. Pause and delete cancel active work. Results stay in the schedule history.
 
 What people do, what Opensky does and what happens when it goes wrong. Names like `mic` match the pictures in [SCREENS.md](SCREENS.md), and open directly in the prototype: `prototype.html#mic`.

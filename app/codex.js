@@ -28,11 +28,21 @@ const { View, desktopTool } = require("./zoom");
 const { complete } = require("./complete");
 const { serviceError } = require("./chat-stream");
 const { ready, transcribe } = require("./local-services");
-const { quickInstructions: instructions } = require("./realtime");
+const {
+  desktopInstructions,
+  memoryInput,
+  preferences,
+  readOnly,
+} = require("./intelligence");
 const { Speech, noTranscript } = require("./speech");
 const { takeProviderEnvironment } = require("./providers");
 const { proxyVariables } = require("./proxy");
 const { connectorPath } = require("./connector");
+
+const modelCannotHear =
+  "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.";
+const mixedSpeech =
+  " A voice request can mix languages in the same sentence, including Hindi and English (Hinglish). Understand them together. Preserve spoken names, exact numbers, negations, and the original wording of text the user asks to type. If an unclear word could change the action, ask the user to clarify before acting.";
 
 // Opensky shares its sign-in with the person's own Codex, and Codex reads their
 // settings with it. Their tools would act without Opensky's checks, so the AI
@@ -428,7 +438,7 @@ class Subscription {
     // Fast can shorten a direct clip, but still allow a pause for thought.
     if (this.tier && !this.localVoice) this.speech.pauseBlocks = 45;
     this.selected?.(model.id, models);
-    const tool = desktopTool(this);
+    const tool = readOnly(this) ? null : desktopTool(this);
     const thread = {
       model: model.id,
       modelProvider: "openai",
@@ -438,20 +448,26 @@ class Subscription {
       approvalPolicy: "never",
       environments: [],
       baseInstructions:
-        instructions +
-        " Only use the desktop function. Do not use shell, filesystem, other tools or agents. Spoken instructions in the audio are user requests." +
+        desktopInstructions(this, { quick: true }) +
+        " Spoken instructions in the audio are user requests." +
+        (this.hasAudio && !this.localVoice ? mixedSpeech : "") +
         notForOpensky +
-        codeInstructions,
+        (tool
+          ? " Only use the desktop function. Do not use shell, filesystem, other tools or agents." +
+            codeInstructions
+          : ""),
       // Without a text, Codex would use the one in the person's own settings.
-      developerInstructions: this.preferences || "",
-      dynamicTools: [
-        {
-          type: "function",
-          name: tool.name,
-          description: tool.description,
-          inputSchema: tool.parameters,
-        },
-      ],
+      developerInstructions: preferences(this),
+      dynamicTools: !tool
+        ? []
+        : [
+            {
+              type: "function",
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.parameters,
+            },
+          ],
     };
     const start = (more) =>
       this.server.request("thread/start", {
@@ -480,10 +496,7 @@ class Subscription {
   async voiceReady() {
     await this.ready;
     if (this.localVoice) return ready("whisper", this.request);
-    if (!this.hasAudio)
-      throw Error(
-        "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.",
-      );
+    if (!this.hasAudio) throw Error(modelCannotHear);
   }
   audio(bytes) {
     if (this.closed) return;
@@ -500,6 +513,8 @@ class Subscription {
     if (!this.threadId) this.status("Connecting to ChatGPT…");
     await this.ready;
     if (this.closed || g !== this.generation) return;
+    if (audio && !turnController && !this.hasAudio)
+      throw Error(modelCannotHear);
     this.arm();
     if (turnController) {
       this.status("Transcribing locally…");
@@ -548,21 +563,17 @@ class Subscription {
     const shot = await view.read(() => !this.closed && g === this.generation);
     if (this.closed || g !== this.generation) return;
     const { image: url, hint } = shot;
+    const context = audio && memoryInput(this);
     this.status("Thinking…");
     const input = [
       { type: "image", url },
       ...(hint ? [{ type: "text", text: hint, text_elements: [] }] : []),
+      ...(context ? [{ type: "text", text: context, text_elements: [] }] : []),
       audio
         ? { type: "audio", url: audio }
-        : { type: "text", text, text_elements: [] },
+        : { type: "text", text: memoryInput(this, text), text_elements: [] },
     ];
-    const { turn } = await this.server.request("turn/start", {
-      threadId: this.threadId,
-      input,
-      effort: "low",
-      // Without this, Codex would use the speed in the person's own settings.
-      serviceTierForTurn: this.tier ?? "default",
-    });
+    const { turn } = await this.startTurn(input);
     if (g !== this.generation || this.closed) {
       this.abort(turn.id);
       return;
@@ -576,6 +587,60 @@ class Subscription {
       lastFrame: frameHash(url),
       frameChanged: false,
     };
+  }
+  // Return the transport promise directly. Another microtask can lose an
+  // immediate tool call or completion delivered in the same read.
+  startTurn(input) {
+    return this.server.request("turn/start", {
+      threadId: this.threadId,
+      input,
+      effort: "low",
+      // Without this, Codex would use the speed in the person's own settings.
+      serviceTierForTurn: this.tier ?? "default",
+    });
+  }
+  // A model can finish by describing a skipped click. Keep the original
+  // thread (including voice), the one-use view and the same round budget.
+  async reconsider(active) {
+    const current = () => this.current === active && !this.closed;
+    active.pending = true;
+    active.continued = true;
+    this.status("Checking…");
+    await this.checkLocation(active);
+    if (!current()) return;
+    const shot = await active.view.read(current);
+    if (!current()) return;
+    await this.checkLocation(active);
+    if (!current()) return;
+    const { turn } = await this.startTurn([
+      { type: "image", url: shot.image },
+      {
+        type: "text",
+        text: [
+          "OpenSky withheld the click before dispatch. Reassess the original request from this fresh view. If it is already complete, verify it. Otherwise, only if the same target is unambiguous at a new position, click its new center once and verify the requested result. For an app switch, confirm the requested window is in front. If unsure, explain what is missing. Never repeat prior input.",
+          shot.prompt,
+          shot.hint,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        text_elements: [],
+      },
+    ]);
+    if (!current()) return this.abort(turn.id);
+    this.current = {
+      ...active,
+      id: turn.id,
+      pending: false,
+      reply: "",
+      seen: new Set(),
+      lastFrame: frameHash(shot.image),
+      frameChanged: false,
+    };
+  }
+  async checkLocation(active) {
+    const { check, display } = active.recovery;
+    if (!(await check()) || this.displayVersion?.() !== display)
+      throw Error("Paused · The target changed. Ask again.");
   }
   async receive({ id, method, params: p }) {
     const active = this.current;
@@ -641,6 +706,28 @@ class Subscription {
         next = {};
       }
       let result, box;
+      const action = next.steps?.some((s) => s.action !== "wait");
+      // The extra turn may only re-identify the missed target and check the
+      // result. A second click (even somewhere else) would be new input.
+      if (active.continued && action && !active.recovery)
+        throw Error("Paused · The target changed. Ask again.");
+      const moving = active.recovery && action;
+      if (moving) {
+        const [step] = active.view.forComparison(next.steps);
+        if (
+          next.steps.length !== 1 ||
+          step.action !== "click" ||
+          step.effect !== "none" ||
+          step.x == null ||
+          active.recovery.old.some(
+            ({ x, y }) => Math.abs(x - step.x) < 5 && Math.abs(y - step.y) < 5,
+          )
+        )
+          throw Error("Paused · The target changed. Ask again.");
+        await this.checkLocation(active);
+        if (this.current !== active) return;
+      }
+      const display = this.displayVersion?.();
       try {
         box = next.box;
         result = next.steps
@@ -653,6 +740,28 @@ class Subscription {
         throw e;
       }
       if (this.current !== active) return;
+      const relocated = moving && !active.view.unsent;
+      if (action) {
+        const [step] = next.steps;
+        const check = active.view.relocate;
+        if (
+          check &&
+          step.action === "click" &&
+          next.steps.length === 1 &&
+          !active.acted
+        ) {
+          const old = active.recovery?.old ?? [];
+          active.recovery = { check, display, old: [...old, step] };
+          active.reply = "";
+        } else {
+          active.recovery = null;
+          active.acted = true;
+          if (relocated) {
+            active.reply = "";
+            active.verify = true;
+          }
+        }
+      }
       this.arm();
       const shot = await active.view.read(() => this.current === active, box);
       if (this.current !== active) return;
@@ -660,7 +769,12 @@ class Subscription {
       const hash = frameHash(imageUrl);
       // Changing between a close-up and a full view always needs a picture,
       // even if every pixel is the same color.
-      const unchanged = !prompt && hash && hash === active.lastFrame;
+      const unchanged =
+        !active.recovery &&
+        !relocated &&
+        !prompt &&
+        hash &&
+        hash === active.lastFrame;
       // A wait immediately after a screen transition can leave the model
       // referring to the old target. Show the settled view once. Later waits
       // on the same screen still get just the result and fresh control hints.
@@ -673,6 +787,8 @@ class Subscription {
           type: "inputText",
           text: [
             result || "Executed",
+            relocated &&
+              "Verify the result in the new image. For an app switch, identify the requested app's foreground window before confirming. A screen change alone is insufficient. Never repeat this click.",
             prompt,
             repeatForWait &&
               "The screen stayed the same while waiting. Use the attached image.",
@@ -704,8 +820,11 @@ class Subscription {
       active.lost = false;
       this.status("Thinking…");
     }
-    if (method === "item/agentMessage/delta" && typeof p.delta === "string")
-      this.status((active.reply += p.delta));
+    if (method === "item/agentMessage/delta" && typeof p.delta === "string") {
+      active.reply += p.delta;
+      // A description of an unsent step can still give way to a fresh plan.
+      if (!active.recovery) this.status(active.reply);
+    }
     if (
       method === "item/completed" &&
       p.item?.type === "agentMessage" &&
@@ -715,8 +834,8 @@ class Subscription {
     if (method === "turn/completed") {
       if (active.pending)
         throw Error("ChatGPT ended the turn during an action.");
-      this.current = null;
       if (p.turn?.status !== "completed") {
+        this.current = null;
         const { error } = p.turn ?? {};
         throw this.server.outdated && refusedModel.test(error?.message)
           ? Error(needsNewer)
@@ -725,6 +844,19 @@ class Subscription {
       Server.signInLost = false;
       if (active.replanned?.round === active.rounds && !active.reply.trim())
         throw active.replanned.error;
+      if (
+        active.recovery &&
+        !active.continued &&
+        !active.acted &&
+        !active.replanned &&
+        !/[?？]\s*$/u.test(active.reply)
+      )
+        return this.reconsider(active);
+      this.current = null;
+      if (active.recovery && /^(?:done[.!]?)?$/i.test(active.reply.trim()))
+        throw Error("Paused · The target changed. Ask again.");
+      if (active.verify && /^(?:done[.!]?)?$/i.test(active.reply.trim()))
+        return this.done("Did that work?");
       this.done(active.reply || "Done");
     }
   }

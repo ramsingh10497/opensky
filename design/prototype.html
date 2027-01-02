@@ -4252,7 +4252,7 @@
       const PAGES = {
         main() {
           const bad = off("mic") || off("ctl") || off("scr");
-          return `<div class="glass sheet">${bar("idle", "", { close: "idle" })}<div class="set in">${link("Your AI", S.ai + ", " + plain(S.model), "", 'data-pg="ai"')}${link("Voice", !S.voice ? "Off" : S.live || (S.ai === "ChatGPT" && S.set.away) ? "Heard by " + S.ai : "Turned into text on " + here(), "", 'data-pg="voice"')}${link("Skills", "Create or edit a skill", "", 'data-pg="skills"')}${link("Ask before", ["Moving, sending, buying, deleting", "Every click and keystroke", "Never asks"][S.set.ask || 0], "", 'data-pg="ask"')}${link("Access", bad ? '<span style="color:var(--color-warn)">Something is off</span>' : "Everything is on", "", 'data-pg="access"')}${link("Shortcut", S.set.keys || keyName(), "", 'data-pg="keys"')}${line(
+          return `<div class="glass sheet">${bar("idle", "", { close: "idle" })}<div class="set in">${link("Your AI", S.ai + ", " + plain(S.model), "", 'data-pg="ai"')}${link("Voice", !S.voice ? "Off" : S.live || (S.ai === "ChatGPT" && S.set.away) ? "Heard by " + S.ai : "Turned into text on " + here(), "", 'data-pg="voice"')}${link("Skills", "Create or edit a skill", "", 'data-pg="skills"')}${link("Memory", "Chat history and corrections", "", 'data-pg="memory"')}${link("Ask before", ["Moving, sending, buying, deleting", "Every click and keystroke", "Never asks"][S.set.ask || 0], "", 'data-pg="ask"')}${link("Access", bad ? '<span style="color:var(--color-warn)">Something is off</span>' : "Everything is on", "", 'data-pg="access"')}${link("Shortcut", S.set.keys || keyName(), "", 'data-pg="keys"')}${line(
             "Show Opensky in",
             "",
             `<span class="where" role="group" aria-label="Show Opensky in">${[
@@ -4476,6 +4476,39 @@
                 "",
               )}</div><p class="tip">These happen right away, without your AI.</p>`,
             "more",
+          );
+        },
+        memory() {
+          return page(
+            "Memory",
+            `<p class="tip">For ChatGPT on this computer. Avoid secrets.</p>${line("Save chat history", "Encrypted on this computer", sw(true, "saveChat", "Save chat history"))}${line("Use context", "Share relevant text and corrections with ChatGPT", sw(true, "recall", "Use context"))}${link("Saved memories", "Preferences and corrections", "", "data-pg='memo'")}<div class="two">${b1("Clear history", 'data-pg="memoryClear"')}${b2("New chat", 'data-m="idle"')}</div><input class="field" placeholder="Search chats">${link("Planning a trip", "Today", "", "data-pg='chat'")}`,
+          );
+        },
+        chat() {
+          return page(
+            "Chat history",
+            `<input class="field" value="Planning a trip"><div class="two">${b1("Rename", 'data-pg="memory"')}${b1("Delete", 'data-pg="memoryClear"')}</div><p class="tip">You</p><p class="tip">Plan a weekend in Goa.</p><p class="tip">Opensky</p><p class="tip">Try the quieter beaches in the south.</p><div class="two">${b1("Cancel", 'data-pg="memory"')}${b2("Continue", 'data-m="idle"')}</div>`,
+            "memory",
+          );
+        },
+        memo() {
+          return page(
+            "Saved memories",
+            `<textarea class="area">When I say ChatGPT, I mean the desktop app.</textarea><div class="two">${b1("Cancel", 'data-pg="memory"')}${b2("Save", 'data-pg="memory"')}</div>`,
+            "memory",
+          );
+        },
+        memoryClear() {
+          return page(
+            "Delete?",
+            `<p class="tip">This cannot be undone.</p><div class="two">${b1("Cancel", 'data-pg="memory"')}${b2("Delete", 'data-pg="memory"')}</div>`,
+            "memory",
+          );
+        },
+        memoryError() {
+          return page(
+            "Memory",
+            `<p class="tip">Couldn’t open encrypted memory.</p><div class="two">${b1("Cancel", 'data-m="idle"')}${b2("Try again", 'data-pg="memory"')}</div>`,
           );
         },
         schedules() {
@@ -6140,6 +6173,36 @@
               "Names the app that has it.",
               () => sett("keystaken"),
               "mac",
+            ],
+            [
+              "settings-memory",
+              "Memory",
+              "Save or reuse conversations.",
+              () => sett("memory"),
+            ],
+            [
+              "settings-memory-chat",
+              "Chat history",
+              "Rename, continue or delete a chat.",
+              () => sett("chat"),
+            ],
+            [
+              "settings-memory-note",
+              "Saved memories",
+              "Edit or cancel.",
+              () => sett("memo"),
+            ],
+            [
+              "settings-memory-clear",
+              "Delete?",
+              "Confirm or cancel removal.",
+              () => sett("memoryClear"),
+            ],
+            [
+              "settings-memory-error",
+              "Memory unavailable",
+              "Retry or close safely.",
+              () => sett("memoryError"),
             ],
             [
               "settings-schedules",

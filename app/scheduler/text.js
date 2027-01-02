@@ -88,8 +88,7 @@ async function textTask(
       approvalPolicy: "never",
       environments: [],
       dynamicTools: [],
-      baseInstructions:
-        "Answer the supplied scheduled prompt using text only. You have no tools or live data. Do not claim to have performed external actions.",
+      baseInstructions: require("../intelligence").scheduledPrompt,
       developerInstructions: "",
       config: { mcp_servers, agents: { enabled: false } },
     });

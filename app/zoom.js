@@ -288,6 +288,10 @@ class View {
     return !!this.#last?.unsent?.();
   }
 
+  get relocate() {
+    return this.#last?.relocate?.();
+  }
+
   act(steps) {
     const run = this.#run;
     this.#run = this.#source = null;

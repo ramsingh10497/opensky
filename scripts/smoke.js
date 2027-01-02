@@ -1430,8 +1430,10 @@ app
           // The transcript stays pending, so send the full 1.2 seconds of
           // silence in 20 ms blocks before checking the handoff.
           const speak = () => {
+            const sender = bar.webContents;
+            const event = { sender, senderFrame: sender.mainFrame };
             for (let i = 0; i < 4 + 60; i++)
-              ipcMain.emit("audio", {}, Buffer.alloc(640, i < 4 ? 8 : 0));
+              ipcMain.emit("audio", event, Buffer.alloc(640, i < 4 ? 8 : 0));
           };
           try {
             driver.press = (key) => keys.push(key);

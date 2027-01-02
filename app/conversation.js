@@ -14,7 +14,8 @@ const visual =
 const action =
   /\b(?:click|press|select|open|close|launch|switch|scroll|type|copy|paste|move|drag|search|show|point|read|send|save|delete|run|play|do it|do that|try again|go to|bring up|navigate|take me|fill in)\b/;
 
-function conversation(text, history, preferences) {
+const { historyPrompt, memoryInput } = require("./intelligence");
+function conversation(text, history, client) {
   if (typeof text !== "string" || !history.length) return;
   const question = text
     .trim()
@@ -30,15 +31,10 @@ function conversation(text, history, preferences) {
   return [
     {
       role: "system",
-      content: [
-        "Answer briefly from the conversation. Use the user's latest correction to resolve references, even if it contradicts an earlier answer. If the conversation does not say, ask for clarification. No current screen or desktop actions are available for this reply.",
-        preferences,
-      ]
-        .filter(Boolean)
-        .join("\n"),
+      content: historyPrompt(client),
     },
     ...history,
-    { role: "user", content: text },
+    { role: "user", content: memoryInput(client, text) },
   ];
 }
 module.exports = { conversation };

@@ -126,7 +126,10 @@ test("without a ChatGPT model that can hear, the Voice page offers only the swit
 test("a ChatGPT model that can hear keeps the Voice page as it was", () => {
   const { open, sent } = settingsPages({ hearers: ["gpt-6.1-terra"] });
   const rows = open("voice");
-  assert.equal(speech(rows).detail, "Off. ChatGPT hears you directly.");
+  assert.equal(
+    speech(rows).detail,
+    "Off. ChatGPT hears you after each pause. No API key is needed.",
+  );
   assert(!speech(rows).warn);
   assert.equal(rows.at(-1), speech(rows));
   assert.deepEqual(sent, []);
@@ -136,7 +139,10 @@ test("the Voice page asks ChatGPT only while the answer matters and isn't known"
   // Starting the connector is enough. It reads which models can hear.
   const { open, sent } = settingsPages({ deaf: null });
   const rows = open("voice");
-  assert.equal(speech(rows).detail, "Off. ChatGPT hears you directly.");
+  assert.equal(
+    speech(rows).detail,
+    "Off. ChatGPT hears you after each pause. No API key is needed.",
+  );
   assert.deepEqual(sent, [["warm"]]);
   for (const prefs of [
     { deaf: null, voice: false },

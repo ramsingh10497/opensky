@@ -230,6 +230,7 @@ class Guard {
     smallChange = () => false,
     movement,
     tickingRegion,
+    besideControl,
     scrollChanged,
     showLabel,
     delay = wait,
@@ -266,6 +267,7 @@ class Guard {
       smallChange,
       movement,
       tickingRegion,
+      besideControl,
       scrollChanged,
       showLabel,
       delay,
@@ -740,6 +742,8 @@ class Guard {
       return [target(request, capture.refs).step];
     };
     run.unsent = unsent;
+    // Unlike unsent, this never includes a click that reached an input field.
+    run.relocate = () => capture.relocate;
     return run;
   }
   // An app can react after the time it was given. Its result still counts then.
@@ -985,6 +989,7 @@ class Guard {
     before.unique = item?.unique;
     before.place = {
       check,
+      reviewed: !!before.reviewed,
       box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
       ordinary: kind === null,
       background,
@@ -1527,9 +1532,42 @@ class Guard {
         (s) => !mutates(s) || (this.unplaced && s.action.includes("click")),
       );
     const count = ran.length;
+    if (
+      capture &&
+      !count &&
+      !pressed &&
+      (seen || capture.foreground) &&
+      observation.hands &&
+      !afterPopup &&
+      step.action === "click" &&
+      step.effect === "none" &&
+      step.x != null &&
+      !this.unverified &&
+      !this.unverifiedClick &&
+      !this.unverifiedLaunch
+    ) {
+      // Keep only the original window and input counters across observations.
+      const { hands, app } = observation;
+      const { foreground } = capture;
+      capture.relocate = async () => {
+        if (signal.aborted || this.answered || this.concurrent) return false;
+        // On Windows the synchronous window handle is available even while
+        // the accessibility helper is warming up.
+        const now = seen && (await this.focused());
+        return (
+          (!seen || (!!now && sameWindow(seen, now))) &&
+          (!foreground || this.inFront() === foreground) &&
+          this.front()?.id === app &&
+          (await this.idle(hands, this.hands())) &&
+          !signal.aborted
+        );
+      };
+    }
     return [
       count && `Only the first ${count > 1 ? count + " steps" : "step"} ran.`,
       "The screen changed before the next step, so it was not sent. Remaining actions were skipped. Inspect the new image and decide again.",
+      capture?.relocate &&
+        "The original request is still pending. Locate the same target on the latest image. If it clearly moved, choose its new center once. Never reuse old coordinates. Verify the requested app or result in the next image. If ambiguous, ask instead of guessing.",
       "If an overlay obstructs the task, use a clearly identified, harmless Close or Not now control only when safe. Never accept permissions, consent, purchases or changes to dismiss it. If unclear, explain what is blocking the task.",
       this.unplaced && clickFirst(step, this.oneStep()),
       count &&
@@ -1727,7 +1765,7 @@ class Guard {
       settle = false,
       hand,
       target,
-      tickingRegion,
+      place,
       checkTakeover,
       still,
     } = {},
@@ -1765,6 +1803,13 @@ class Guard {
       step.action.includes("click") &&
       Number.isFinite(step.x) &&
       Number.isFinite(step.y);
+    // A counter may tick for the first time *after* dispatch. Only discount
+    // changes beside a positively identified, approved single click.
+    const besideUpdate =
+      place?.tickingRegion ??
+      (local && step.action === "click" && place?.reviewed && place.box
+        ? this.besideControl?.(step, place.box, earlier)
+        : undefined);
     // It can light up under the mouse, which says nothing about what it did.
     const button = { ...step, longest: this.longest() };
     const scrolling =
@@ -1790,8 +1835,7 @@ class Guard {
       return (
         frame === earlier ||
         (local &&
-          (this.patchMatches(earlier, frame, step) ||
-            tickingRegion?.(frame))) ||
+          (this.patchMatches(earlier, frame, step) || besideUpdate?.(frame))) ||
         (scrolling && !scrolled) ||
         (field && !this.leftText(earlier, frame, field, step.text))
       );
@@ -1836,7 +1880,7 @@ class Guard {
         picture,
         { action: "wait" },
         null,
-        tickingRegion?.(picture) ? step : null,
+        besideUpdate?.(picture) ? step : null,
       );
     // Keys can take a moment to show, such as the first shortcut after an app
     // starts. Giving up too early would drop the steps that come after them.
@@ -2061,7 +2105,7 @@ class Guard {
       !this.strayed &&
       !!whole &&
       sameWindow((await observation.focus) ?? {}, at) &&
-      (!tickingRegion || !tickingRegion(frame)) &&
+      !besideUpdate?.(frame) &&
       shows();
     signal.throwIfAborted();
     this.unseen = (same && !sent) || unconfirmed;

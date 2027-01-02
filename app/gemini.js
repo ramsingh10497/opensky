@@ -3,7 +3,6 @@ const { setTimeout: delay } = require("node:timers/promises");
 const {
   validate,
   local,
-  modelTool,
   modelSteps,
   planAgain,
   InvalidPlan,
@@ -12,6 +11,7 @@ const {
   longPause,
 } = require("./commands");
 const { matchLabel, readWords } = require("./pointing");
+const { memoryInput } = require("./intelligence");
 const { isLoud } = require("./speech");
 const {
   google,
@@ -157,12 +157,7 @@ class Gemini {
           ? "Add a Google Gemini API key in Settings."
           : "Add an OpenRouter API key in Settings.",
       );
-    this.wire = (this.direct ? google : router)(
-      key,
-      this.model,
-      this.preferences,
-      modelTool(this),
-    );
+    this.wire = (this.direct ? google : router)(key, this.model, this);
     this.rate = this.wire.rate;
     this.seen = new Set();
   }
@@ -318,6 +313,8 @@ class Gemini {
     if (data.length !== this.rate / 25) return;
     if (!this.streaming) {
       this.streaming = true;
+      const context = memoryInput(this);
+      if (context) this.send(this.wire.context(context));
       this.startVideo();
     }
     // Bound the backlog on a slow uplink. Acting on seconds-old input is unsafe.
@@ -386,6 +383,8 @@ class Gemini {
     turn.invoke = this.bind?.(frame);
     turn.observed = true;
     turn.preparing = false;
+    turn.original = text;
+    text = memoryInput(this, text);
     turn.asked = text;
     for (const message of this.wire.text(
       hint ? hint + "\n" + text : text,
@@ -515,7 +514,8 @@ class Gemini {
       const reply = finalReply(turn).trim();
       // A rejected plan or a click held for a new picture is still missing.
       const unfinished = turn.corrected || turn.partly;
-      if (!lost && (reply || !unfinished)) this.done(reply || "Done");
+      if (!lost && (reply || !unfinished))
+        this.done(reply || "Done", turn.heard);
       else if (turn.rounds) this.done("Paused. Ask to continue.");
       // Without any words it was only a noise.
       else this.missed(!turn.asked);
@@ -540,7 +540,7 @@ class Gemini {
     // The next answer is about this picture, not about the one at the start.
     turn.observed = true;
     turn.requestFrame = turn.requestVersion = undefined;
-    this.expect(turn, turn.heard ?? turn.asked);
+    this.expect(turn, turn.heard ?? turn.original ?? turn.asked);
     const { hint, data } = view;
     const text = hint ? hint + "\n" + turn.asked : turn.asked;
     for (const message of this.wire.text(text, data)) this.send(message);

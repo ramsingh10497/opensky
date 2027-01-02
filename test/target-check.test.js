@@ -52,8 +52,14 @@ function loadReview() {
   );
   return module.exports;
 }
-const { patchMatches, leftText, smallChange, movement, tickingRegion } =
-  loadReview();
+const {
+  patchMatches,
+  leftText,
+  smallChange,
+  movement,
+  tickingRegion,
+  besideControl,
+} = loadReview();
 
 // Places are in the units of the screen, as the system reports them.
 const box = (x, y, width, height) => ({ x, y, width, height });
@@ -140,6 +146,7 @@ function desktop({ focus, approve = () => true, time = {} } = {}) {
     smallChange,
     movement,
     tickingRegion,
+    besideControl,
     longest: () => desk.longest,
     approve: async () => approve(desk),
     showLabel() {},
@@ -1996,6 +2003,90 @@ test("after a key of theirs, the AI can choose the same box again", async () => 
   const target = { control: { role: "button" } };
   await assert.rejects(go({ target }), /no visible effect/);
 });
+test("a skipped first click can be reconsidered only in the original untouched window", async () => {
+  places.icon = box(680, 850, 80, 48);
+  const step = { action: "click", effect: "none", x: 500, y: 970 };
+  const desk = desktop();
+  await desk.look();
+  const run = desk.guard.bind(desk.guard.observation.frame, fine);
+  desk.draw("icon", 50);
+  assert.match(await skip(desk, step), /not sent/);
+  const current = run.relocate();
+  await desk.look();
+  assert.equal(await current(), true);
+  desk.focus.window = "another";
+  assert.equal(await current(), false);
+  desk.focus.window = "browser";
+  desk.strokes++;
+  assert.equal(await current(), false);
+});
+
+test("the Windows foreground handle must stay the same while the helper starts", async () => {
+  places.icon = box(680, 850, 80, 48);
+  const desk = desktop({ focus: null });
+  let window = 12;
+  desk.guard.inFront = () => window;
+  await desk.look();
+  const run = desk.guard.bind(desk.guard.observation.frame, fine);
+  desk.draw("icon", 50);
+  await skip(desk, { action: "click", effect: "none", x: 500, y: 970 });
+  const current = run.relocate();
+  assert.equal(await current(), true);
+  window = 17;
+  assert.equal(await current(), false);
+});
+
+test("a moved taskbar icon needs a new observation and a verified click before showing the new app", async () => {
+  const { View } = require("../app/zoom");
+  const old = { action: "click", effect: "none", x: 500, y: 970 };
+  const moved = { ...old, x: 600 };
+  places.oldIcon = box(700, 850, 40, 48);
+  places.newIcon = box(844, 850, 40, 48);
+  const desk = desktop();
+  const { guard } = desk;
+  desk.draw("oldIcon", 20);
+  const clicks = [];
+  const view = new View({
+    frame: async () => desk.picture(),
+    observe: async (frame) => {
+      guard.saw(frame, guard.hands());
+      return guard.observe(frame);
+    },
+    bind: (frame) =>
+      guard.bind(frame, async ([step], check) => {
+        try {
+          const before = await guard.before(step, check);
+          await guard.recheck(before, step);
+        } catch (error) {
+          const skipped = await guard.lookAgain(error);
+          if (skipped) return skipped;
+          throw error;
+        }
+        const hand = { ...guard.hands(), own: {} };
+        clicks.push(step.x);
+        desk.focus = { window: "chat", frame: places.browser };
+        desk.draw("browser", 110);
+        return guard.after(step, false, { arrived: true, settle: true, hand });
+      }),
+  });
+  const current = () => true;
+  await view.read(current);
+  desk.draw("oldIcon", 240);
+  desk.draw("newIcon", 20);
+  assert.match(await view.act([old]), /was not sent/);
+  assert.ok(view.unsent);
+  assert.deepEqual(clicks, []);
+  const allowed = view.relocate;
+  const latest = await view.read(current);
+  assert.equal(await allowed(), true);
+  await view.act([moved]);
+  assert.deepEqual(clicks, [600]);
+  assert.equal(view.relocate, undefined);
+  const result = await view.read(current);
+  assert.notEqual(result.image, latest.image);
+  assert.equal((await guard.observation.focus).window, "chat");
+});
+
 test("only a call that didn't run can come again", async () => {
   for (const [focus, step, ran, unsent] of [
     [undefined, click, [], true],
@@ -2170,7 +2261,7 @@ async function reviewedClick({
         handed: !!before.pressed,
         settle: true,
         hand: { ...guard.hands(), own: {} },
-        tickingRegion: before.place?.tickingRegion,
+        place: before.place,
       });
     },
   });
@@ -2313,6 +2404,33 @@ test("focus recovery still blocks missing identity, a redraw or input during dis
     assert.ok(count <= 3);
   }
 });
+
+for (const role of ["link", "button"]) {
+  test(
+    "a counter first changing after an approved " +
+      role +
+      " click is not progress",
+    async () => {
+      const desk = await reviewedClick({ role, tick: false });
+      desk.noEffect = true;
+      desk.onRead = () => {
+        if (desk.sent) desk.draw("seconds", 120);
+      };
+      await desk.go();
+      assert.equal(desk.reviews, 1);
+      assert.equal(desk.sent, 1);
+      assert.equal(desk.guard.progress, null);
+      assert.equal(desk.guard.outcomes.size, 0);
+      assert.equal(desk.guard.unverifiedClick, true);
+      desk.draw("seconds", 220);
+      assert.equal(desk.guard.awaited(desk.picture()), null);
+      desk.draw("label", 130);
+      assert.equal(desk.guard.awaited(desk.picture()), "here");
+      await assert.rejects(desk.go(), changed);
+      assert.equal(desk.sent, 1);
+    },
+  );
+}
 
 test("a ticking counter alone cannot verify an approved click", async () => {
   for (const role of ["link", "button"]) {

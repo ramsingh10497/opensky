@@ -111,10 +111,7 @@ const apart = (a, b, i) =>
   Math.abs(a[i + 2] - b[i + 2]);
 const differs = (a, b, i) => apart(a, b, i) > 84;
 
-// A seconds display can stand still throughout the short animation check.
-// Learn its location only from changes BETWEEN fresh pictures. The difference
-// from the approved picture is never evidence that a region is moving.
-function tickingRegion(step, box, frame) {
+function counterPatch(step, box, frame) {
   const original = nativeImage.createFromDataURL(frame);
   const size = original.getSize();
   if (!size.width || !size.height) return;
@@ -164,6 +161,25 @@ function tickingRegion(step, box, frame) {
       return false;
     return { left, top, right, bottom };
   };
+  return { approved, delta, pixels };
+}
+
+// Feedback only. One small update next to a control is weak evidence of
+// success. It is never enough to permit a click before dispatch.
+function besideControl(step, box, frame) {
+  const patch = counterPatch(step, box, frame);
+  if (!patch) return;
+  const { approved, delta, pixels } = patch;
+  return (picture) => !!delta(approved, pixels(picture));
+}
+
+// A seconds display can stand still throughout the short animation check.
+// Learn its location only from changes BETWEEN fresh pictures. The difference
+// from the approved picture is never evidence that a region is moving.
+function tickingRegion(step, box, frame) {
+  const patch = counterPatch(step, box, frame);
+  if (!patch) return;
+  const { approved, delta, pixels } = patch;
   // Different digits occupy slightly different parts of the same cell.
   const within = (a, b) =>
     a === null ||
@@ -606,6 +622,7 @@ module.exports = {
   smallChange,
   movement,
   tickingRegion,
+  besideControl,
   reviewing: () => !!pending,
   reviewCount: () => counter,
 };

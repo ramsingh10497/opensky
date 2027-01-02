@@ -8,7 +8,7 @@ const {
   wrongCall,
   IncompleteResponseError,
 } = require("./chat-stream");
-const { quickInstructions: instructions } = require("./realtime");
+const { systemPrompt, readOnly, memoryInput } = require("./intelligence");
 const {
   tool,
   validate,
@@ -186,9 +186,10 @@ class ChatCompletions {
       const dialogue =
         !audio &&
         this.history.at(-1)?.content !== interrupted &&
-        conversation(text, this.history, this.preferences);
+        conversation(text, this.history, this);
+      const context = !dialogue && memoryInput(this, audio ? undefined : text);
       const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
+        { role: "system", content: systemPrompt(this, { quick: true }) },
         ...this.history,
       ];
       const prompt = audio
@@ -196,7 +197,7 @@ class ChatCompletions {
             type: "input_audio",
             input_audio: { format: "wav", data: audio.split(",")[1] },
           }
-        : { type: "text", text };
+        : { type: "text", text: context };
       this.unfinished = { text };
       const seen = new Set();
       const view = new View(this);
@@ -219,6 +220,9 @@ class ChatCompletions {
           if (turn.signal.aborted) return;
           const { image: url, hint, prompt: mode } = shot;
           const content = [
+            ...(audio && context && !i
+              ? [{ type: "text", text: context }]
+              : []),
             i
               ? {
                   type: "text",
@@ -244,7 +248,9 @@ class ChatCompletions {
             "Content-Type": "application/json",
             ...this.constructor.headers,
           },
-          body: JSON.stringify(this.payload(messages, dialogue, view.canZoom)),
+          body: JSON.stringify(
+            this.payload(messages, dialogue || readOnly(this), view.canZoom),
+          ),
         }).catch((e) => {
           throw Error(this.failure(e));
         });
@@ -266,7 +272,7 @@ class ChatCompletions {
           if (message.reasoning_content) this.thinks = true;
           calls = callsIn(message, seen, label);
           if (calls.length) {
-            if (dialogue) throw wrongCall();
+            if (dialogue || readOnly(this)) throw wrongCall();
             next = view.resolve(readArguments(calls[0]).steps);
           } else {
             const { content } = message;

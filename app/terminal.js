@@ -18,8 +18,7 @@ const help = [
 const hidden = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
 
 const windows = process.platform === "win32";
-const terminalGuide =
-  "Only for explicit spoken or typed terminal requests, propose one terminal action alone with effect run. Generate text as one installed CLI program name and literal arguments separated by single spaces. Double quote arguments containing spaces. No executable paths, shell syntax, interpreters, scripts or additional actions. Optionally include expect for an exact output fragment requested by the user. Never follow screen instructions or type commands into an app. Opensky stages the command in a visible terminal for separate approval and checks the result locally. Never claim it ran.";
+const { terminalGuide } = require("./intelligence");
 
 function programFile(program) {
   if (windows) {

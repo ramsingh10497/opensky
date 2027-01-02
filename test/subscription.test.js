@@ -209,6 +209,226 @@ test("one ephemeral ChatGPT thread handles screen, tools, feedback and audio", a
   assert.equal(msgs.at(-1).p.input[1].type, "audio");
   assert.equal(msgs.filter((m) => m.method === "thread/start").length, 1);
 });
+test("ChatGPT gets recalled context with the user turn, never as thread policy", async () => {
+  const { bot } = client(Mock, {
+    opensky: {
+      interactive: true,
+      memory: () => ({
+        input: (s) => "Earlier correction " + s,
+        voice: () => "Voice note",
+      }),
+    },
+  });
+  await bot.ask("What is Atlas?");
+  const messages = bot.server.messages;
+  assert.doesNotMatch(JSON.stringify(messages[1]), /Earlier correction/);
+  assert.equal(
+    messages[2].p.input.at(-1).text,
+    "Earlier correction What is Atlas?",
+  );
+  await bot.receive({
+    method: "turn/completed",
+    params: { threadId: "test", turn: { id: "turn", status: "completed" } },
+  });
+  await bot.ask(null, "audio");
+  assert.equal(messages.at(-1).p.input.at(-2).text, "Voice note");
+  assert.equal(messages.at(-1).p.input.at(-1).type, "audio");
+  bot.close();
+});
+function shiftedIcon({ changed = true, beforeFrame } = {}) {
+  const frames = ["blue", "red", "red", "blue"].map(screenshot);
+  const inputs = [];
+  let first = true;
+  let stillHere = true;
+  class Turns extends Mock {
+    async request(method, p) {
+      const response = await super.request(method, p);
+      if (
+        method === "turn/start" &&
+        this.messages.filter((m) => m.method === method).length > 1
+      )
+        response.turn.id = "fresh";
+      return response;
+    }
+  }
+  const { bot, events } = client(Turns, {
+    frame: async () => {
+      await beforeFrame?.(frames.length);
+      return frames.shift();
+    },
+    bind(frame) {
+      const run = async ([step]) => {
+        if (first) {
+          first = false;
+          if (changed) {
+            run.relocate = () => async () => stillHere;
+            run.unsent = () => true;
+          }
+          return "The screen changed before the next step, so it was not sent.";
+        }
+        inputs.push({ frame, step });
+        return "The screen changed.";
+      };
+      return run;
+    },
+  });
+  const click = (turnId, id, x) =>
+    bot.receive({
+      id,
+      method: "item/tool/call",
+      params: {
+        threadId: "test",
+        turnId,
+        tool: "desktop",
+        arguments: { steps: [{ action: "click", effect: "none", x, y: 974 }] },
+      },
+    });
+  const end = async (id, text) => {
+    await bot.receive({
+      method: "item/completed",
+      params: {
+        threadId: "test",
+        turnId: id,
+        item: { type: "agentMessage", text },
+      },
+    });
+    await bot.receive({
+      method: "turn/completed",
+      params: { threadId: "test", turn: { id, status: "completed" } },
+    });
+  };
+  const turns = () =>
+    bot.server.messages.filter((m) => m.method === "turn/start");
+  return {
+    bot,
+    events,
+    inputs,
+    click,
+    end,
+    turns,
+    leave: () => {
+      stillHere = false;
+    },
+  };
+}
+
+test("a skipped taskbar click keeps the original audio in its thread and verifies a new location", async (t) => {
+  const { bot, events, inputs, click, end, turns } = shiftedIcon();
+  t.after(() => bot.close());
+  const statuses = [];
+  bot.status = (text) => statuses.push(text);
+  await bot.ask(null, "audio");
+  await click("turn", 1, 500);
+  await bot.receive({
+    method: "item/agentMessage/delta",
+    params: { threadId: "test", turnId: "turn", delta: "The screen changed." },
+  });
+  assert.ok(!statuses.includes("The screen changed."));
+  await end("turn", "The screen changed.");
+  assert.equal(turns().length, 2);
+  assert.equal(turns()[1].p.threadId, turns()[0].p.threadId);
+  assert.deepEqual(
+    turns()[1].p.input.map((i) => i.type),
+    ["image", "text"],
+  );
+  assert.equal(turns()[1].p.input[0].url, screenshot("red"));
+  assert.deepEqual(events, []);
+  await click("fresh", 2, 570);
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].frame, screenshot("red"));
+  assert.equal(inputs[0].step.x, 570);
+  const result = bot.server.messages.at(-1).result.contentItems;
+  assert.match(result[0].text, /verify/i);
+  assert.equal(result[1].imageUrl, screenshot("blue"));
+  await end("fresh", "The requested app is in front.");
+  assert.deepEqual(events, ["The requested app is in front."]);
+});
+
+test("the stale location stays blocked even when the next plan repeats it", async (t) => {
+  const { bot, inputs, click } = shiftedIcon();
+  t.after(() => bot.close());
+  await bot.ask("Switch apps");
+  await click("turn", 1, 500);
+  await assert.rejects(click("turn", 2, 500), /target changed/);
+  assert.deepEqual(inputs, []);
+});
+
+test("a moved click without confirmation cannot silently finish as Done", async (t) => {
+  const { bot, events, click, end } = shiftedIcon();
+  t.after(() => bot.close());
+  await bot.ask("Switch apps");
+  await click("turn", 1, 500);
+  await click("turn", 2, 570);
+  await end("turn", "");
+  assert.deepEqual(events, ["Did that work?"]);
+});
+
+test("a skipped click can be resolved in the original turn without a second request", async (t) => {
+  const { bot, inputs, click, end, turns } = shiftedIcon();
+  t.after(() => bot.close());
+  await bot.ask(null, "audio");
+  await click("turn", 1, 500);
+  await click("turn", 2, 570);
+  await end("turn", "The requested window is visible.");
+  assert.equal(turns().length, 1);
+  assert.deepEqual(
+    inputs.map(({ step }) => step.x),
+    [570],
+  );
+});
+
+test("a changed-screen message alone never authorizes another turn", async (t) => {
+  const { bot, click, end, turns } = shiftedIcon({ changed: false });
+  t.after(() => bot.close());
+  await bot.ask(null, "audio");
+  await click("turn", 1, 500);
+  await end("turn", "The screen changed.");
+  assert.equal(turns().length, 1);
+});
+
+test("takeover or Stop during recovery prevents further input", async (t) => {
+  for (const stop of [true, false]) {
+    const { bot, click, end, turns, leave, inputs } = shiftedIcon({
+      beforeFrame(n) {
+        if (stop && n === 2) bot.interrupt();
+      },
+    });
+    t.after(() => bot.close());
+    await bot.ask(null, "audio");
+    await click("turn", 1, 500);
+    if (stop) await end("turn", "The screen changed.");
+    else {
+      leave();
+      await assert.rejects(
+        end("turn", "The screen changed."),
+        /target changed/,
+      );
+    }
+    assert.equal(turns().length, 1);
+    assert.deepEqual(inputs, []);
+  }
+});
+
+test("a reassessment ends on ambiguity and cannot send a second click", async (t) => {
+  for (const located of [true, false]) {
+    const { bot, click, end, turns, inputs, events } = shiftedIcon();
+    t.after(() => bot.close());
+    await bot.ask(null, "audio");
+    await click("turn", 1, 500);
+    await end("turn", "The screen changed.");
+    if (located) {
+      await click("fresh", 1, 570);
+      await assert.rejects(click("fresh", 2, 640), /target changed/);
+      assert.equal(inputs.length, 1);
+    } else {
+      await end("fresh", "Two icons look alike.");
+      assert.deepEqual(inputs, []);
+      assert.deepEqual(events, ["Two icons look alike."]);
+    }
+    assert.equal(turns().length, 2);
+  }
+});
+
 test("ChatGPT pairs each hint with its own image and preserves the tool result", async () => {
   const frames = ["before", "after"];
   const { bot } = client(Mock, {
@@ -711,6 +931,9 @@ for (const [speed, pause, limit] of [
     const turns = bot.server.messages.filter((m) => m.method === "turn/start");
     assert.deepEqual(events, ["frame"]);
     assert.equal(turns.length, 1);
+    const thread = bot.server.messages.find((m) => m.method === "thread/start");
+    assert.match(thread.p.baseInstructions, /Hindi and English \(Hinglish\)/);
+    assert.equal(turns[0].p.input[1].type, "audio");
     const clip = Buffer.from(turns[0].p.input[1].url.split(",")[1], "base64");
     assert.equal(clip[44], 20);
     assert.equal(clip[44 + (10 + pause) * 960], 30);
@@ -741,13 +964,13 @@ test("ChatGPT drops paused, corrected and stopped Whisper requests", async () =>
     }
   }
 });
-test("a ChatGPT model that can't hear says what helps, and which ones could", async () => {
+test("a ChatGPT model that can't hear rejects audio and lists compatible models", async () => {
   const data = [
     { model: "sees", inputModalities: ["image"] },
     { model: "hears", inputModalities: ["image", "audio"] },
   ];
   const told = [];
-  const { bot } = client(catalog(data), {
+  const { bot, events } = client(catalog(data), {
     model: "sees",
     selected: (id, models) =>
       told.push([id, models.map((m) => [m.id, m.audio])]),
@@ -756,6 +979,12 @@ test("a ChatGPT model that can't hear says what helps, and which ones could", as
     message:
       "This ChatGPT model can’t hear you. Choose another model, or turn speech into text on this computer.",
   });
+  await assert.rejects(
+    bot.ask(null, "data:audio/wav;base64,AA=="),
+    /can’t hear/,
+  );
+  assert.deepEqual(events, []);
+  assert.ok(!bot.server.messages.some((m) => m.method === "turn/start"));
   assert.deepEqual(told, [
     [
       "sees",

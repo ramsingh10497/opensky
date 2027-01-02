@@ -56,11 +56,7 @@ function appName(text) {
     .replace(/\.app$/, "");
   return Object.hasOwn(aliases, name) ? aliases[name] : name;
 }
-// Keep the initial instructions and first-call correction in sync.
-const openHint =
-  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
-const shortcutHint =
-  "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
+const { openHint, shortcutHint, terminalEnabled } = require("./intelligence");
 
 // Every desktop driver accepts these chords.
 const chordPattern =
@@ -510,16 +506,33 @@ function modelSteps(steps, client, binding) {
   return steps;
 }
 function modelTool(client, zoomInstructions = "") {
-  const refs = supportsReferences(client);
-  const terminal = client?.terminalCommands;
-  if (!refs && !zoomInstructions && !terminal) return tool;
+  const scoped = client?.opensky?.windowOnly;
+  const refs = !scoped && supportsReferences(client);
+  const terminal = terminalEnabled(client);
+  if (!scoped && !refs && !zoomInstructions && !terminal) return tool;
   const { steps } = tool.parameters.properties;
   const { action } = steps.items.properties;
   const properties = {
     ...steps.items.properties,
     action: { ...action, enum: [...action.enum] },
   };
-  if (zoomInstructions) properties.action.enum.push("zoom");
+  if (scoped) {
+    properties.action.enum = [
+      "click",
+      "type",
+      "press",
+      "label",
+      "box",
+      "line",
+      "wait",
+    ];
+    properties.text = {
+      type: "string",
+      description: "Plain text, label or navigation key.",
+    };
+    delete properties.dy;
+    delete properties.seconds;
+  } else if (zoomInstructions) properties.action.enum.push("zoom");
   if (terminal) {
     properties.action.enum.push("terminal");
     properties.expect = {
@@ -538,8 +551,13 @@ function modelTool(client, zoomInstructions = "") {
   }
   return {
     ...tool,
-    description:
-      tool.description + zoomInstructions + (terminal ? " " + terminal : ""),
+    description: scoped
+      ? "Use only the selected window. Click a verified native button at its center, type plain text, press a navigation key, annotate or wait. Coordinates range from 0 to 1000."
+      : tool.description +
+        zoomInstructions +
+        (terminal
+          ? " A terminal proposal requires a separate approval. Use it alone with effect run."
+          : ""),
     parameters: {
       ...tool.parameters,
       properties: {

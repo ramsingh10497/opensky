@@ -70,7 +70,27 @@ Guard.prototype.observe = function (frame) {
   return observe.call(this, frame, false);
 };
 class Transport {
+  async account() {
+    return true;
+  }
   async request(method, params) {
+    if (method === "config/read") return { config: {} };
+    if (method === "model/list")
+      return { data: [{ model: "mock", inputModalities: ["image", "audio"] }] };
+    if (method === "thread/start") {
+      assert.match(params.baseInstructions, /^You are Opensky\./);
+      assert.match(params.baseInstructions, /Settings > Skills/);
+      assert.match(params.baseInstructions, /Settings > Schedules/);
+      assert.doesNotMatch(params.baseInstructions, /Report Node help/);
+      if (preview) {
+        assert.match(params.baseInstructions, /Read-only turn/);
+        assert.deepEqual(params.dynamicTools, []);
+      } else {
+        assert.match(params.baseInstructions, /Track unfinished steps/);
+        assert.equal(params.dynamicTools[0].name, "desktop");
+      }
+      return { thread: { id: "synthetic" } };
+    }
     if (method === "turn/interrupt") return {};
     assert.equal(method, "turn/start");
     if (generated) {
@@ -112,9 +132,6 @@ codex.Subscription = class extends codex.Subscription {
     );
     if (transcribed)
       this.speech.transcript = async () => "Use the terminal to show Node help";
-  }
-  async start() {
-    this.threadId = "synthetic";
   }
   async ask(text) {
     if (audio) await super.ask(null, "data:audio/wav;base64,AA==");

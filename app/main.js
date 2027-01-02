@@ -188,6 +188,7 @@ const {
   smallChange,
   movement,
   tickingRegion,
+  besideControl,
   reviewing,
   reviewCount,
 } = require("./controls/review");
@@ -769,6 +770,7 @@ const guard = new Guard({
   smallChange,
   movement,
   tickingRegion,
+  besideControl,
 });
 function reviewMode() {
   return reviewLevel(config);
@@ -1184,6 +1186,79 @@ setupHandler("skillList", (event) => {
   if (!fromBar(event)) throw Error("Unknown window.");
   return skillList(app.getPath("userData"));
 });
+// One local archive per connection. No memory is available in setup, lessons,
+// restricted windows, scheduled work, skill sessions or read-only checks.
+const { Memory } = require("./memory");
+let archive, archiveKey;
+const memorySessions = new WeakMap();
+function memoryService() {
+  const mode = provider();
+  const address = mode === "custom" ? config.customBaseUrl : "";
+  const key = JSON.stringify([mode, address]);
+  if (key !== archiveKey || !archive) {
+    archive = new Memory(app.getPath("userData"), safeStorage, mode, address);
+    archiveKey = key;
+  }
+  return archive;
+}
+function startMemory() {
+  if (lesson || windowOnly.active || provider() === "minicpm") return;
+  try {
+    return memoryService().session();
+  } catch {
+    // The settings page reports storage errors. Never fall back to plaintext.
+  }
+}
+function currentMemory(client) {
+  if (
+    !client ||
+    client !== live ||
+    lesson ||
+    windowOnly.active ||
+    request?.readOnly ||
+    skillSessions.has(client) ||
+    previewSessions.has(client)
+  )
+    return;
+  return memorySessions.get(client);
+}
+function memoryStatus() {
+  if (guard.blocked) return "stalled";
+  if (
+    guard.doubtful ||
+    guard.unverified ||
+    guard.unverifiedClick ||
+    guard.unverifiedLaunch ||
+    guard.lost ||
+    guard.skipped
+  )
+    return "uncertain";
+  return acted && guard.progress > 0 ? "progress" : "reply";
+}
+for (const name of ["memoryList", "memoryDetail", "memoryChange"]) {
+  setupHandler(name, (event, arg) => {
+    if (!fromBar(event)) throw Error("Unknown window.");
+    try {
+      const service = memoryService();
+      if (name === "memoryList") return service.list(arg);
+      if (name === "memoryDetail") return service.detail(arg);
+      if (busy || reviewing() || lesson || voice || executing !== undefined)
+        throw Error();
+      service.change(arg);
+      // Invalidate a provider's retained thread and local Carry on together.
+      // No UI request can run a stored message.
+      clearTimeout(idleTimer);
+      unfinished = null;
+      request = undefined;
+      offers = [];
+      live?.close();
+      live = null;
+      return service.list();
+    } catch {
+      throw Error("Couldn’t update memory.");
+    }
+  });
+}
 let scheduler;
 let scheduleReview;
 const { scheduleCommand } = require("./scheduler/command");
@@ -2262,7 +2337,8 @@ async function followedStep(action, { hand, atApp }) {
   }
   return false;
 }
-function cancel({ keepWarm = true } = {}) {
+function cancel({ keepWarm = true, endingSession = false } = {}) {
+  if (!endingSession) memorySessions.get(live)?.discard();
   clearThinkingBar();
   browser.cancel();
   // Words can interrupt before we know the whole command.
@@ -2299,7 +2375,11 @@ const chosenAI = () =>
   provider() + " " + modelSettings(config, providerEnv)[provider()];
 function keepConversation(message) {
   // Skill reviews and preview restrictions belong to this client only.
-  if (skillSessions.has(live) || previewSessions.has(live)) {
+  if (
+    skillSessions.has(live) ||
+    previewSessions.has(live) ||
+    memorySessions.get(live)?.used
+  ) {
     unfinished = null;
     return;
   }
@@ -2314,6 +2394,16 @@ function takeConversation() {
   if (last?.ai === chosenAI() && Date.now() < last.until) return last.past;
 }
 function stop(message = "", { listen = false } = {}) {
+  const memory = currentMemory(live);
+  const original = originals.get(message) || message;
+  const outcome = guard.blocked
+    ? "stalled"
+    : original === "Paused · The target changed. Ask again."
+      ? "changed"
+      : !message && working
+        ? "interrupted"
+        : null;
+  if (archive) archive.selected = null;
   const again = listen && goesOn(message);
   const blocked = message && guard.blocked && guard.reason;
   windowOnly.clear();
@@ -2324,7 +2414,7 @@ function stop(message = "", { listen = false } = {}) {
   shortcuts.reset();
   clearTimeout(idleTimer);
   clearTimeout(escapeTimer);
-  cancel({ keepWarm: false });
+  cancel({ keepWarm: false, endingSession: true });
   sharing.end();
   pictures = [];
   left = { pictures };
@@ -2343,6 +2433,8 @@ function stop(message = "", { listen = false } = {}) {
   presence?.setToolTip(restingTip());
   globalShortcut.unregister("Escape");
   ui("reset");
+  // Abort outstanding input and release the desktop before any disk write.
+  if (outcome) memory?.finish("", outcome);
   if (blocked) {
     request = null;
     end("notice", unsure(tr, blocked, false));
@@ -3231,7 +3323,10 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
     const before = localOnly
       ? {}
       : await guard.before(s, check, {
-          requireReview: !!resolveStep || skillSessions.has(live),
+          requireReview:
+            !!resolveStep ||
+            skillSessions.has(live) ||
+            !!memorySessions.get(live)?.used,
           background,
           putBack,
         });
@@ -3302,7 +3397,7 @@ async function execute(steps, localOnly, resolveStep, checkCapture, progress) {
         settle: true,
         hand,
         target: before.target,
-        tickingRegion: before.place?.tickingRegion,
+        place: before.place,
         // Another window can get the keyboard while the page still moves. So it
         // can between a click and the text for it.
         checkTakeover:
@@ -3766,6 +3861,7 @@ function connect() {
         request?.readOnly ||
         previewSessions.has(client) ||
         skillSessions.has(client) ||
+        memorySessions.get(client)?.used ||
         lesson ||
         windowOnly.active ||
         live !== client ||
@@ -3788,9 +3884,22 @@ function connect() {
     }
     return act(steps, localOnly, checkCapture);
   }
-  const client = new Client(key, {
+  let client;
+  client = new Client(key, {
     ...takeConversation(),
-    terminalCommands: windowOnly.active || lesson ? undefined : terminalGuide,
+    opensky: {
+      interactive: true,
+      memory: () => currentMemory(client),
+      language: languageInstructions(config.language),
+      windowOnly: windowOnly.active,
+      lesson: !!lesson,
+      readOnly: () => !!request?.readOnly || previewSessions.has(client),
+      skill: () => skillSessions.has(client),
+    },
+    terminalCommands:
+      (windows || process.platform === "linux") && !windowOnly.active && !lesson
+        ? terminalGuide
+        : undefined,
     progress: () =>
       reviewing() || previewSessions.has(client) ? null : guard.progress,
     prepare,
@@ -3816,17 +3925,7 @@ function connect() {
     audioEnabled: !!config.routerAudio,
     localVoice: mode === "chatgpt" && !!config.localVoice,
     language: languageCode(config.language),
-    preferences: [
-      languageInstructions(config.language),
-      !windowOnly.active && !lesson && terminalGuide,
-      "For a multi-step task, track what remains. After each verified result, continue with the next requested step without asking whether to continue. Finish when the requested outcome is visible. If blocked, report what is complete and what is missing. Never repeat uncertain input, bypass a review, or continue after Stop or takeover.",
-      "Opensky has local Skills in Settings > Skills. Users can type or say What skills do I have, a trigger phrase, or Run my skill followed by its name with local transcription. Only Opensky loads saved instructions. Never claim access to other skills or that you saved one.",
-      config.preferences,
-      windowOnly.active &&
-        "Only the selected window is shared. Use single native buttons at their centers, plain text or navigation keys. Use Page Up and Page Down to scroll. No global shortcuts, pointer gestures, app launches, clipboard or recording.",
-    ]
-      .filter(Boolean)
-      .join("\n"),
+    preferences: config.preferences || "",
     cancel,
     working: () => busy,
     shortcuts,
@@ -3861,6 +3960,8 @@ function connect() {
       if (button >= 0) return inBar("press", button);
       if (onlyName(text)) return inBar("listening");
       if (settingsCommand(text)) return inBar("pages", "main");
+      if (!lesson && /^(?:chat history|open memory)[.!?]?$/i.test(text.trim()))
+        return inBar("open", "memory");
       const schedule = scheduleCommand(text);
       if (schedule && !lesson) return inBar("schedules", schedule);
       if (desktopCommand(text) === "check") return inBar("pages", "access");
@@ -3954,7 +4055,8 @@ function connect() {
       if (token !== epoch) throw Error("Cancelled");
       return act(steps);
     },
-    done: (message) => {
+    done: (message, transcript) => {
+      if (live !== client) return;
       waiting = false;
       if (message.startsWith("Paused · "))
         return stop(message, { listen: true });
@@ -3976,8 +4078,28 @@ function connect() {
         words.length <= 48 &&
         !/[\n?]|^Paused\b/.test(words) &&
         (own || nothingToAdd(words));
-      const end = () =>
+      const end = () => {
+        if (!own && !lesson) {
+          const status = /^Paused\b/.test(message)
+            ? "uncertain"
+            : memoryStatus();
+          const notice = currentMemory(client)?.finish(
+            message,
+            status,
+            transcript,
+          );
+          if (notice === "full")
+            return finish(
+              tr(
+                "Couldn’t save this preference. Delete one of the 40 saved memories in Settings and try again.",
+              ) +
+                "\n\n" +
+                tr(message),
+              "reply",
+            );
+        }
         finish(tr(brief ? words : message), brief ? "done" : "reply");
+      };
       // A workflow stopped at the step it couldn't confirm. That stays so.
       if (!guard.uncertain || lesson || ranHere(request)) return end();
       const token = epoch;
@@ -4081,6 +4203,8 @@ function connect() {
     },
     arm,
   });
+  const memory = startMemory();
+  if (memory) memorySessions.set(client, memory);
   return (live = client);
 }
 ipcMain.handle("settings", (event) => {
@@ -4125,7 +4249,8 @@ ipcMain.on("hide", () => {
   stop();
   if (!bar.isDestroyed()) hideBar();
 });
-ipcMain.on("audio", (_, bytes) => {
+ipcMain.on("audio", (event, bytes) => {
+  if (!fromBar(event)) return;
   if (setup?.trial) return setup.audio(bytes);
   if (!voice) return;
   // While a question is open, nothing said reaches the AI.
@@ -4526,6 +4651,12 @@ function manageLearning(input, editor) {
   if (editor !== lesson?.editor || lesson?.saving) return true;
   if (lesson?.skill)
     return handleSkill({ action: "submit", name: lesson.name, draft: input });
+  if (!lesson && /^(?:chat history|open memory)[.!?]?$/i.test(input.trim())) {
+    stop();
+    show({ listen: false });
+    ui("open", "memory");
+    return true;
+  }
   const schedule = scheduleCommand(input);
   if (!lesson && schedule) {
     stop();
