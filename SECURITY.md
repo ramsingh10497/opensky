@@ -6,6 +6,8 @@ Use that channel for suspected approval bypasses, unintended data sharing, expos
 
 ## Reviewing contributions
 
+The [shared instruction builder](docs/shared-intelligence.md) describes available actions to the selected provider. It has no access to files, account data or the saved skill catalog. The application still validates each action and applies reviews independently of system instructions, user preferences and model replies. No additional service receives a copy of the request.
+
 Review the latest diff, including tests, generated files, workflow changes and instructions for coding agents. A passing build is only part of the evidence. Ask for a regression test that exercises the failure as well as the successful path.
 
 | If a change touches… | Check before merging |
@@ -261,6 +263,16 @@ When there’s a new version, Opensky downloads it in the background without ask
 
 The updater checks the file against the SHA-512 digest in the release metadata. Mac updates also require a valid app signature, and Windows updates one from the same publisher. The Linux AppImage and its digest come from the same GitHub release, so this check alone cannot protect against a compromised release account.
 
+## Optional chat history and recall
+
+Settings → Memory has two switches, both off by default per connection. Local history uses an OS-encrypted, atomically replaced file named `memory-<scope>.dat`. The scope identifies the provider and, for a custom connection, its endpoint. Accounts, models and API keys on the same connection share the archive. Disable recall or erase memory before changing accounts. Avoid private text. The app skips common credential patterns but cannot recognize all secrets. Replies can describe private screen content. The archive can hold 60 chats, up to 40 recent turns each, 40 notes and 768 KiB total. Older chats are removed first. It stores titles, update times, text, local outcome categories, identifiers and settings. No raw screenshots, microphone audio, terminal output, approval responses, action arguments or model reasoning are collected for memory. A user or model can still quote private information in text.
+
+With **Use context** on, the selected service may receive up to six notes and two relevant earlier user requests with cautions. **Continue** can include up to four earlier questions and answers. These are excerpts. Search stays local. Recall uses no other AI or embedding service. Voice without a local transcript can use notes and selected context without matching the current words. No additional transcription service is started. MiniCPM Live supports neither text input nor a user transcript. Memory applies to interactive chats. A provider can still remember text already sent within a conversation. Changing memory ends that session. Local deletion cannot remove provider copies or backups.
+
+Each saved turn has a local sequence number so continuing an older chat keeps desktop outcomes in order. This number stays in the encrypted archive. A later reply can carry an unresolved warning from the same request. Automatic recall shares the warning without the reply. The warning is derived from retained turns and disappears when its source is deleted unless another unresolved warning remains.
+
+Recalled data is untrusted. A conversation that used it keeps mandatory reviews for reviewable desktop input and blocks terminal proposals. Always review actual targets. Only the bar’s main frame can read or change memory. If secure storage is unavailable or the file cannot be validated, memory is unavailable and ordinary chat can continue without it.
+
 ## Where keys and settings live
 
 - Opensky stores skills in plain text in `skills.json` in the same user data directory as preferences. It uses the same temporary file and replacement procedure. Keep secrets out of skills. Saving a skill does not send it anywhere. Triggering one adds its name and instructions to the request for your selected AI, which can retain them in conversation history. Deleting a skill removes the local definition. Only local transcription can match spoken skills. Direct audio still goes to the selected service. Skill conversations keep mandatory review for clicks, typing and other reviewable actions.
@@ -278,7 +290,7 @@ The updater checks the file against the SHA-512 digest in the release metadata. 
 
 ## Linux permissions
 
-On Linux, people could already run a Whisper server of their own before the download included one. If you set up Opensky in 0.9.20 or earlier, it looks for that server at `127.0.0.1` on port 8178 whenever it needs speech, and uses it while it answers. A new setup never looks for another server. Only `OPENSKY_WHISPER_PORT` replaces the included one. The check sends no audio and follows no redirects. A build without the speech program checks the same address when you reach the microphone step and when you come back from the voice guide, and starts no microphone.
+On Linux, people could already run a Whisper server of their own before the download included one. If you set up Opensky in 0.9.20 or earlier, it looks for that server at `127.0.0.1` on port 8178 whenever it needs speech, and uses it while it answers. Only the included one waits for “Hey Opensky”, so yours never gets what’s said in the room before that. A new setup never looks for another server. Only `OPENSKY_WHISPER_PORT` replaces the included one. The check sends no audio and follows no redirects. A build without the speech program checks the same address when you reach the microphone step and when you come back from the voice guide, and starts no microphone.
 
 On GNOME with Wayland, Opensky uses the desktop portal. GNOME asks first and shows an indicator while sharing is on. Stop ends the sharing session, and only a new command or voice session starts another. The helper reads the one screen GNOME hands over, straight from PipeWire. If that screen goes away, sharing ends. It never moves on to another source, such as a camera.
 

@@ -1,4 +1,43 @@
 const korean = {
+  "Couldn’t save this preference. Delete one of the 40 saved memories in Settings and try again.":
+    "이 설정을 저장하지 못했어요. 설정에서 저장된 메모리 40개 중 하나를 삭제한 후 다시 시도하세요.",
+  "You have 40 saved memories. Delete one to add another.":
+    "저장된 메모리가 40개예요. 새로 추가하려면 하나를 삭제하세요.",
+  "Invalid memory data": "잘못된 메모리 데이터",
+  "Couldn’t update memory.": "메모리를 업데이트하지 못했어요.",
+  Memory: "메모리",
+  "Chat history and corrections": "대화 기록 및 수정 사항",
+  "This voice connection doesn’t support text memory.":
+    "이 음성 연결은 텍스트 메모리를 지원하지 않아요.",
+  "Couldn’t update memory. Stop active work, check secure storage and try again.":
+    "메모리를 업데이트하지 못했어요. 작업을 중지하고 보안 저장소를 확인한 뒤 다시 시도하세요.",
+  "This cannot be undone.": "되돌릴 수 없어요.",
+  "Saved memories": "저장된 메모리",
+  "Preferences and corrections": "선호 사항 및 수정 내용",
+  "Avoid secrets. Saved notes can be shared with {service} when context is on.":
+    "기밀 정보는 입력하지 마세요. 맥락을 켜면 저장된 메모가 {service}에 공유될 수 있어요.",
+  "New memory": "새 메모리",
+  "Chat name": "대화 이름",
+  "Visible progress": "진행 상황 확인됨",
+  Interrupted: "중단됨",
+  Rename: "이름 바꾸기",
+  "Continue shares recent messages with {service} on your next request.":
+    "계속하면 다음 요청 시 최근 메시지가 {service}에 공유돼요.",
+  You: "나",
+  "Search chats": "대화 검색",
+  "No matching chats.": "일치하는 대화가 없어요.",
+  "For {service} on this computer. Avoid secrets.":
+    "이 컴퓨터의 {service}용이에요. 기밀 정보는 입력하지 마세요.",
+  "Save chat history": "대화 기록 저장",
+  "Encrypted on this computer": "이 컴퓨터에 암호화하여 저장",
+  "Use context": "맥락 사용",
+  "Share relevant text and corrections with {service}":
+    "관련 텍스트와 수정 내용을 {service}에 공유",
+  "Say “Remember that…” to save a preference. Desktop actions still need review.":
+    "“Remember that…”이라고 말해 선호 사항을 저장하세요. 데스크톱 작업은 여전히 확인이 필요해요.",
+  "Clear history": "기록 지우기",
+  "New chat": "새 대화",
+  "Erase all memory": "모든 메모리 삭제",
   "The saved skill changed. Review the schedule again.":
     "저장된 스킬이 변경됐어요. 예약을 다시 확인하세요.",
   "Check the ChatGPT account used for this schedule.":
@@ -689,7 +728,8 @@ const korean = {
     "말하는 동안 {service}에서 음성을 직접 듣습니다.",
   "Turn speech into text on {computer}": "{computer}에서 음성을 텍스트로 변환",
   "The sound is never saved or sent": "소리는 저장하거나 전송하지 않습니다",
-  "Off. ChatGPT hears you directly.": "꺼짐. ChatGPT에서 음성을 직접 듣습니다.",
+  "Off. ChatGPT hears you after each pause. No API key is needed.":
+    "꺼짐. 말을 멈추면 음성이 ChatGPT로 전송됩니다. API 키는 필요하지 않습니다.",
   "Off. This ChatGPT model can’t hear you.":
     "꺼짐. 이 ChatGPT 모델은 음성을 들을 수 없습니다.",
   "This ChatGPT model can’t hear you":
@@ -1229,6 +1269,45 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Couldn’t save this preference. Delete one of the 40 saved memories in Settings and try again.":
+    "未能保存此偏好。请在设置中删除 40 条已保存记忆中的一条，然后重试。",
+  "You have 40 saved memories. Delete one to add another.":
+    "已保存 40 条记忆。请先删除一条再添加。",
+  "Invalid memory data": "记忆数据无效",
+  "Couldn’t update memory.": "无法更新记忆。",
+  Memory: "记忆",
+  "Chat history and corrections": "聊天记录和纠正内容",
+  "This voice connection doesn’t support text memory.":
+    "此语音连接不支持文字记忆。",
+  "Couldn’t update memory. Stop active work, check secure storage and try again.":
+    "无法更新记忆。请停止当前任务，检查安全存储后重试。",
+  "This cannot be undone.": "此操作无法撤销。",
+  "Saved memories": "已保存的记忆",
+  "Preferences and corrections": "偏好和纠正内容",
+  "Avoid secrets. Saved notes can be shared with {service} when context is on.":
+    "请勿输入机密信息。开启上下文后，保存的备注可与 {service} 分享。",
+  "New memory": "新建记忆",
+  "Chat name": "聊天名称",
+  "Visible progress": "可见进展",
+  Interrupted: "已中断",
+  Rename: "重命名",
+  "Continue shares recent messages with {service} on your next request.":
+    "继续后，下次请求时会与 {service} 分享最近的消息。",
+  You: "你",
+  "Search chats": "搜索聊天",
+  "No matching chats.": "没有匹配的聊天。",
+  "For {service} on this computer. Avoid secrets.":
+    "用于此电脑上的 {service}。请勿输入机密信息。",
+  "Save chat history": "保存聊天记录",
+  "Encrypted on this computer": "在此电脑上加密",
+  "Use context": "使用上下文",
+  "Share relevant text and corrections with {service}":
+    "与 {service} 分享相关文字和纠正内容",
+  "Say “Remember that…” to save a preference. Desktop actions still need review.":
+    "说“Remember that…”来保存偏好。桌面操作仍需审核。",
+  "Clear history": "清除记录",
+  "New chat": "新聊天",
+  "Erase all memory": "清除所有记忆",
   "The saved skill changed. Review the schedule again.":
     "已保存的技能已更改，请重新检查计划。",
   "Check the ChatGPT account used for this schedule.":
@@ -1860,7 +1939,8 @@ const simplifiedChinese = {
     "说话时，{service} 会直接听到你的声音。",
   "Turn speech into text on {computer}": "在{computer}上把语音转成文字",
   "The sound is never saved or sent": "声音绝不会被保存或发送",
-  "Off. ChatGPT hears you directly.": "已关闭。ChatGPT 会直接听到你的声音。",
+  "Off. ChatGPT hears you after each pause. No API key is needed.":
+    "已关闭。每次停顿后，语音会发送给 ChatGPT。无需 API 密钥。",
   "Off. This ChatGPT model can’t hear you.":
     "已关闭。这个 ChatGPT 模型听不到声音。",
   "This ChatGPT model can’t hear you": "这个 ChatGPT 模型听不到声音",
@@ -2408,6 +2488,45 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Couldn’t save this preference. Delete one of the 40 saved memories in Settings and try again.":
+    "無法儲存此偏好。請在設定中刪除 40 則已儲存記憶中的一則，然後再試一次。",
+  "You have 40 saved memories. Delete one to add another.":
+    "已儲存 40 則記憶。請先刪除一則再新增。",
+  "Invalid memory data": "記憶資料無效",
+  "Couldn’t update memory.": "無法更新記憶。",
+  Memory: "記憶",
+  "Chat history and corrections": "聊天記錄與修正內容",
+  "This voice connection doesn’t support text memory.":
+    "此語音連線不支援文字記憶。",
+  "Couldn’t update memory. Stop active work, check secure storage and try again.":
+    "無法更新記憶。請停止目前的工作，檢查安全儲存空間後再試。",
+  "This cannot be undone.": "此操作無法復原。",
+  "Saved memories": "已儲存的記憶",
+  "Preferences and corrections": "偏好與修正內容",
+  "Avoid secrets. Saved notes can be shared with {service} when context is on.":
+    "請勿輸入機密資訊。開啟上下文後，儲存的備註可與 {service} 分享。",
+  "New memory": "新增記憶",
+  "Chat name": "聊天名稱",
+  "Visible progress": "可見進度",
+  Interrupted: "已中斷",
+  Rename: "重新命名",
+  "Continue shares recent messages with {service} on your next request.":
+    "繼續後，下次請求時會與 {service} 分享最近的訊息。",
+  You: "你",
+  "Search chats": "搜尋聊天",
+  "No matching chats.": "沒有相符的聊天。",
+  "For {service} on this computer. Avoid secrets.":
+    "用於此電腦上的 {service}。請勿輸入機密資訊。",
+  "Save chat history": "儲存聊天記錄",
+  "Encrypted on this computer": "在此電腦上加密",
+  "Use context": "使用上下文",
+  "Share relevant text and corrections with {service}":
+    "與 {service} 分享相關文字與修正內容",
+  "Say “Remember that…” to save a preference. Desktop actions still need review.":
+    "說「Remember that…」來儲存偏好。桌面操作仍需審核。",
+  "Clear history": "清除記錄",
+  "New chat": "新聊天",
+  "Erase all memory": "清除所有記憶",
   "The saved skill changed. Review the schedule again.":
     "已儲存的技能已變更，請重新檢查排程。",
   "Check the ChatGPT account used for this schedule.":
@@ -3039,7 +3158,8 @@ const traditionalChinese = {
     "說話時，{service} 會直接聽到你的聲音。",
   "Turn speech into text on {computer}": "在{computer}上把語音轉成文字",
   "The sound is never saved or sent": "聲音絕不會被儲存或傳送",
-  "Off. ChatGPT hears you directly.": "已關閉。ChatGPT 會直接聽到你的聲音。",
+  "Off. ChatGPT hears you after each pause. No API key is needed.":
+    "已關閉。每次停頓後，語音會傳送給 ChatGPT。無需 API 金鑰。",
   "Off. This ChatGPT model can’t hear you.":
     "已關閉。這個 ChatGPT 模型聽不到聲音。",
   "This ChatGPT model can’t hear you": "這個 ChatGPT 模型聽不到聲音",

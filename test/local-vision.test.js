@@ -40,6 +40,48 @@ function setup(overrides = {}, request) {
   return { client, errors, done };
 }
 
+for (const provider of ["studio", "ollama"]) {
+  test(
+    provider +
+      " keeps preview answers free of actions and preserves image format",
+    async () => {
+      const bodies = [];
+      const { client, errors, done } = setup(
+        {
+          provider,
+          model: provider === "studio" ? "Qwen 4+test" : "test",
+          opensky: { interactive: true, readOnly: () => true },
+          terminalCommands: true,
+          act: assert.fail,
+        },
+        async (url, options) => {
+          if (url.endsWith("/v1/models")) return studioInfo();
+          if (url.endsWith("/api/show"))
+            return ok({ capabilities: ["vision"] });
+          bodies.push(JSON.parse(options.body));
+          const message = { content: "Visible result." };
+          return ok(
+            provider === "studio" ? { choices: [{ message }] } : { message },
+          );
+        },
+      );
+      await client.ask("Check the result.");
+      assert.deepEqual(errors, []);
+      assert.deepEqual(done, ["Visible result."]);
+      assert.equal(bodies.length, 1);
+      const { messages, format, response_format } = bodies[0];
+      assert.match(messages[0].content, /Settings > Skills/);
+      assert.match(messages[0].content, /No desktop actions/);
+      assert.doesNotMatch(messages[0].content, /installed CLI/);
+      assert.equal(format, undefined);
+      assert.equal(response_format, undefined);
+      if (provider === "studio")
+        assert.equal(messages[1].content[0].type, "image_url");
+      else assert.deepEqual(messages[1].images, ["YWJj"]);
+    },
+  );
+}
+
 test("LocalVision surfaces clean errors for JSON null and non-JSON 200 responses", async () => {
   for (const [label, response, expected] of [
     ["null json", ok(null), /Missing local model response/],
@@ -450,6 +492,47 @@ test("LocalVision keeps a cancelled turn silent and translates timeouts", async 
 });
 
 // The private model on this computer, with scripted replies and no server.
+test("all local vision routes receive memory at the user boundary only", async () => {
+  const opensky = {
+    interactive: true,
+    memory: () => ({ input: (s) => "Atlas note " + s }),
+  };
+  const device = onDevice([{ kind: "answer" }, "answer"], { opensky });
+  await device.client.ask("Explain Atlas");
+  assert.match(
+    JSON.stringify(device.requests.at(-1)),
+    /Atlas note Explain Atlas/,
+  );
+  for (const provider of ["studio", "ollama"]) {
+    const bodies = [];
+    const { client, errors } = setup(
+      {
+        provider,
+        opensky,
+        model: provider === "studio" ? "Qwen 4+test" : "test",
+      },
+      async (url, options) => {
+        if (url.endsWith("/v1/models")) return studioInfo();
+        if (url.endsWith("/api/show")) return ok({ capabilities: ["vision"] });
+        bodies.push(JSON.parse(options.body));
+        const message = {
+          content: JSON.stringify({ steps: [], answer: "A reply" }),
+        };
+        return ok(
+          provider === "studio" ? { choices: [{ message }] } : { message },
+        );
+      },
+    );
+    await client.ask("Explain Atlas");
+    assert.deepEqual(errors, []);
+    assert.doesNotMatch(bodies[0].messages[0].content, /Atlas note/);
+    assert.match(
+      JSON.stringify(bodies[0].messages.at(-1)),
+      /Atlas note Explain Atlas/,
+    );
+    client.close();
+  }
+});
 function onDevice(replies, overrides) {
   const requests = [];
   const actions = [];
@@ -510,6 +593,9 @@ test("the private model learns from examples what it should do and what it shoul
   assert.deepEqual(errors, []);
   assert.equal(actions.length, 1);
   const [sorting, task] = requests;
+  assert.match(task.messages[0].content, /Track unfinished steps/);
+  assert.match(task.messages[0].content, /Reply with JSON only/);
+  assert.doesNotMatch(sorting.messages[0].content, /Track unfinished steps/);
   const { kind } = sorting.response_format.json_schema.schema.properties;
   // Only the last message is what the person said.
   const [rules, ...examples] = sorting.messages.slice(0, -1);

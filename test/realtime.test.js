@@ -43,6 +43,46 @@ function setup(overrides = {}) {
   return { client, ws: client.ws, errors, done, acted };
 }
 
+test("Realtime puts recalled context in a user message", async () => {
+  const { client, ws } = setup({
+    opensky: {
+      interactive: true,
+      memory: () => ({ input: (s) => "Atlas note " + s }),
+    },
+  });
+  ws.open();
+  await client.ask("Explain Atlas");
+  assert.doesNotMatch(JSON.stringify(ws.sent[0]), /Atlas note/);
+  assert.match(
+    JSON.stringify(ws.sent[1].item.content),
+    /Atlas note Explain Atlas/,
+  );
+  client.close();
+});
+test("live voice and text receive one coherent capability policy", () => {
+  const { client, ws } = setup({
+    opensky: { interactive: true },
+    terminalCommands: require("../app/terminal").terminalGuide,
+    preferences: "Answer in French.",
+  });
+  ws.open();
+  const { instructions, tools } = ws.sent[0].session;
+  assert.match(instructions, /Settings > Skills/);
+  assert.match(instructions, /Settings > Schedules/);
+  assert.match(instructions, /separate approval/);
+  assert.doesNotMatch(
+    instructions,
+    /Never enter credentials, run terminal commands/,
+  );
+  assert.match(instructions, /Answer in French/);
+  assert.ok(
+    tools[0].parameters.properties.steps.items.properties.action.enum.includes(
+      "terminal",
+    ),
+  );
+  client.close();
+});
+
 test("malformed WebSocket JSON calls error callback instead of throwing uncaught SyntaxError", () => {
   const { ws, errors } = setup();
   ws.open();

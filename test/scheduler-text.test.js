@@ -84,6 +84,9 @@ test("scheduled ChatGPT uses a fresh thread with no tools or screen and closes i
     "Synthetic answer",
   );
   const start = requests.find(([method]) => method === "thread/start")[1];
+  assert.match(start.baseInstructions, /^You are Opensky\./);
+  assert.match(start.baseInstructions, /no tools or live data/);
+  assert.doesNotMatch(start.baseInstructions, /Settings >|terminal|Exercise/);
   assert.deepEqual(start.dynamicTools, []);
   assert.deepEqual(start.config.mcp_servers, { private: { enabled: false } });
   assert.equal(start.ephemeral, true);

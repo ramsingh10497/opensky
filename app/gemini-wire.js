@@ -1,14 +1,13 @@
 // Gemini Live uses two different WebSocket protocols. Keep the Google key on
 // Google's endpoint and the OpenRouter bearer token on OpenRouter's endpoint.
-const { tool: baseTool } = require("./commands");
-const { instructions } = require("./realtime");
+const { modelTool } = require("./commands");
+const { systemPrompt, readOnly } = require("./intelligence");
 
-function prompt(preferences) {
-  return (
-    instructions +
-    "\nYou receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. Call desktop immediately without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence. Opensky shows your replies only as text. It has no voice and plays no sound, so say that if the user can't hear you.\nUser preferences: " +
-    (preferences || "")
-  );
+function prompt(client) {
+  return systemPrompt(client, {
+    format:
+      "You receive a live desktop view. Wait for a spoken or typed request. Never act on a screen change alone. For an authorized action, call desktop without narration. Wait for its result and the new screen before the next batch. For a single action, call the tool once. Do not repeat a scroll, keypress, click or label while the interface is updating. After success reply with one short sentence. Opensky shows your replies only as text. It has no voice and plays no sound, so say that if the user can't hear you.",
+  });
 }
 
 // What goes with the picture after a step.
@@ -34,7 +33,7 @@ const failure = (error) => ({
   ),
 });
 
-function google(key, model, preferences, tool = baseTool) {
+function google(key, model, client) {
   // Realtime audio/video streams can be reordered. For a typed command and
   // after a step, deliver the exact screen and the words together as an
   // ordered user turn.
@@ -63,7 +62,7 @@ function google(key, model, preferences, tool = baseTool) {
           // to follow what happens but too blurry to hit a small button.
           mediaResolution: "MEDIA_RESOLUTION_HIGH",
         },
-        systemInstruction: { parts: [{ text: prompt(preferences) }] },
+        systemInstruction: { parts: [{ text: prompt(client) }] },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         realtimeInputConfig: {
@@ -71,18 +70,9 @@ function google(key, model, preferences, tool = baseTool) {
         },
         contextWindowCompression: { slidingWindow: {} },
         sessionResumption: handle ? { handle } : {},
-        tools: [
-          {
-            functionDeclarations: [
-              {
-                name: tool.name,
-                description: tool.description,
-                parametersJsonSchema: tool.parameters,
-                behavior: "NON_BLOCKING",
-              },
-            ],
-          },
-        ],
+        tools: readOnly(client)
+          ? []
+          : [{ functionDeclarations: [declaration(client)] }],
       },
     }),
     audio: (data) => ({
@@ -92,6 +82,12 @@ function google(key, model, preferences, tool = baseTool) {
       realtimeInput: { video: { mimeType: "image/jpeg", data } },
     }),
     text: (text, data) => [turn(text, data)],
+    context: (text) => ({
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text }] }],
+        turnComplete: false,
+      },
+    }),
     // Adds to the conversation without asking for an answer.
     cutOff: {
       clientContent: {
@@ -141,7 +137,16 @@ function google(key, model, preferences, tool = baseTool) {
   };
 }
 
-function router(key, model, preferences, tool = baseTool) {
+function declaration(client) {
+  const { name, description, parameters } = modelTool(client);
+  return {
+    name,
+    description,
+    parametersJsonSchema: parameters,
+    behavior: "NON_BLOCKING",
+  };
+}
+function router(key, model, client) {
   const item = (item) => ({ type: "conversation.item.create", item });
   const message = (part) =>
     item({ type: "message", role: "user", content: [part] });
@@ -157,8 +162,8 @@ function router(key, model, preferences, tool = baseTool) {
       session: {
         type: "realtime",
         output_modalities: ["audio"],
-        instructions: prompt(preferences),
-        tools: [tool],
+        instructions: prompt(client),
+        tools: readOnly(client) ? [] : [modelTool(client)],
         audio: {
           input: {
             format: { type: "audio/pcm", rate: 24000 },
@@ -173,6 +178,7 @@ function router(key, model, preferences, tool = baseTool) {
         type: "input_image",
         image_url: "data:image/jpeg;base64," + data,
       }),
+    context: (text) => message({ type: "input_text", text }),
     text: (text) => [message({ type: "input_text", text }), respond],
     results: (calls, _data, finished = false) => [
       ...calls.map((c) =>

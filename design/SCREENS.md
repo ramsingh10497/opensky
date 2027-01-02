@@ -2,7 +2,7 @@
 
 # Every screen
 
-123 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+128 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
 - [Choose your AI](#choose-your-ai) (16)
@@ -11,7 +11,7 @@
 - [The bar](#the-bar) (14)
 - [Asking first](#asking-first) (8)
 - [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (30)
+- [Settings](#settings) (35)
 - [Menus](#menus) (6)
 - [When something is off](#when-something-is-off) (16)
 - [Updates](#updates) (5)
@@ -506,6 +506,36 @@
 `settings-shortcut-taken` · macOS · Names the app that has it.
 
 <img src="screens/settings-shortcut-taken.jpg" width="500" alt="Shortcut: already used" />
+
+### Memory
+
+`settings-memory` · Save or reuse conversations.
+
+<img src="screens/settings-memory.jpg" width="500" alt="Memory" />
+
+### Chat history
+
+`settings-memory-chat` · Rename, continue or delete a chat.
+
+<img src="screens/settings-memory-chat.jpg" width="500" alt="Chat history" />
+
+### Saved memories
+
+`settings-memory-note` · Edit or cancel.
+
+<img src="screens/settings-memory-note.jpg" width="500" alt="Saved memories" />
+
+### Delete?
+
+`settings-memory-clear` · Confirm or cancel removal.
+
+<img src="screens/settings-memory-clear.jpg" width="500" alt="Delete?" />
+
+### Memory unavailable
+
+`settings-memory-error` · Retry or close safely.
+
+<img src="screens/settings-memory-error.jpg" width="500" alt="Memory unavailable" />
 
 ### Schedules
 

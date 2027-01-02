@@ -139,7 +139,7 @@ function hearing() {
           ? "The sound is never saved or sent"
           : prefs.deaf
             ? "Off. This ChatGPT model can’t hear you."
-            : "Off. ChatGPT hears you directly.",
+            : "Off. ChatGPT hears you after each pause. No API key is needed.",
       ),
       !direct,
       attempt((on) => set("localVoice", on)),
@@ -218,6 +218,7 @@ const pages = {
               : tr("Turned into text on {computer}", { computer: here() }),
         { warn: prefs.voice && prefs.deaf },
       ),
+      section("memory", tr("Memory"), tr("Chat history and corrections")),
       section("skills", tr("Skills"), tr("Create or edit a skill")),
       section("schedules", tr("Schedules"), tr("Run tasks automatically")),
       section("ask", tr("Ask before"), tr(askNames[prefs.reviewMode])),
@@ -260,6 +261,7 @@ const pages = {
       }),
     ];
   },
+  memory: memoryPage,
   schedules() {
     const list = h("div", { "data-schedules": true });
     const labels = {
@@ -885,7 +887,261 @@ const pages = {
     ];
   },
 };
+// Only the active bar page may display a read. A late search, save or
+// provider switch must never replace another page or a newer draft.
+function memoryPage() {
+  const list = h("div", { "data-memory": true });
+  if (prefs.provider === "minicpm")
+    return [tip(tr("This voice connection doesn’t support text memory."))];
+  let state,
+    sequence = 0,
+    pending = false;
+  const cancel = () => go("memory");
+  const error = () =>
+    tip(
+      tr(
+        "Couldn’t update memory. Stop active work, check secure storage and try again.",
+      ),
+      "warn",
+    );
+  const destination =
+    prefs.provider === "custom"
+      ? prefs.customBaseUrl
+      : tr(serviceName(prefs.provider));
+  const show = (...children) => {
+    if (!list.isConnected) return;
+    sequence++;
+    list.replaceChildren(...children.filter(Boolean));
+    $("settings").scrollTop = 0;
+    refresh();
+  };
+  async function change(action, id, value) {
+    if (pending || !list.isConnected) return;
+    pending = true;
+    const current = ++sequence;
+    try {
+      state = await sky.invoke("memoryChange", {
+        action,
+        id,
+        value,
+        revision: state.revision,
+      });
+      if (!list.isConnected || current !== sequence) return;
+      if (action === "resume" || action === "new") closeSettings();
+      else home();
+    } catch {
+      if (list.isConnected && current === sequence) {
+        list.querySelector(".warn")?.remove();
+        list.prepend(error());
+        refresh();
+        const toggle = list.querySelector(
+          '[data-memory-switch="' + action + '"]',
+        );
+        toggle?.setAttribute("aria-checked", String(state[action]));
+      }
+    } finally {
+      pending = false;
+    }
+  }
+  const back = () => btn("sec", tr("Cancel"), cancel);
+  const confirmRemove = (action, id, title) => {
+    show(
+      tip(title),
+      tip(tr("This cannot be undone."), "warn"),
+      two(
+        back(),
+        btn("pri", tr("Delete"), () => change(action, id)),
+      ),
+    );
+    list.querySelector("button")?.focus();
+  };
+  function edit(n) {
+    const field = h("textarea.area", {
+      "aria-label": tr("Saved memories"),
+      maxlength: 480,
+      dir: "auto",
+      spellcheck: "false",
+    });
+    field.value = n?.body || "";
+    show(
+      tip(tr("Preferences and corrections")),
+      field,
+      tip(
+        tr(
+          "Avoid secrets. Saved notes can be shared with {service} when context is on.",
+          { service: destination },
+        ),
+      ),
+      two(
+        back(),
+        btn("pri", tr("Save"), () => change("note", n?.id, field.value)),
+      ),
+      n &&
+        two(
+          btn("sec", tr("Delete"), () => confirmRemove("forget", n.id, n.body)),
+        ),
+    );
+    field.focus();
+  }
+  function notes() {
+    show(
+      tip(tr("Saved memories")),
+      state.full &&
+        tip(tr("You have 40 saved memories. Delete one to add another.")),
+      state.full
+        ? two(back())
+        : two(
+            back(),
+            btn("pri", tr("New memory"), () => edit()),
+          ),
+      ...state.notes.map((n) => opens(n.body.slice(0, 70), "", () => edit(n))),
+    );
+    list.querySelector("button")?.focus();
+  }
+  async function detail(id) {
+    const current = ++sequence;
+    try {
+      const c = await sky.invoke("memoryDetail", id);
+      if (!list.isConnected || current !== sequence) return;
+      const field = h("input.field", {
+        "aria-label": tr("Chat name"),
+        maxlength: 96,
+        value: c.title,
+        dir: "auto",
+      });
+      const status = {
+        progress: tr("Visible progress"),
+        uncertain: tr("Outcome unknown"),
+        stalled: tr("Paused"),
+        changed: tr("Target changed"),
+        interrupted: tr("Interrupted"),
+      };
+      show(
+        field,
+        two(
+          btn("sec", tr("Rename"), () => change("rename", id, field.value)),
+          btn("sec", tr("Delete"), () => confirmRemove("delete", id, c.title)),
+        ),
+        state.recall &&
+          tip(
+            tr(
+              "Continue shares recent messages with {service} on your next request.",
+              { service: destination },
+            ),
+          ),
+        two(
+          back(),
+          state.recall &&
+            btn("pri", tr("Continue"), () => change("resume", id)),
+        ),
+        ...c.turns.flatMap((t) => [
+          row(tr("You"), t.ask, ""),
+          t.answer && row("Opensky", t.answer, ""),
+          status[t.caution ?? t.status] && tip(status[t.caution ?? t.status]),
+        ]),
+      );
+      field.focus();
+    } catch {
+      if (current === sequence) show(error(), two(back()));
+    }
+  }
+  function home() {
+    const search = h("input.find", {
+      type: "search",
+      maxlength: 120,
+      "aria-label": tr("Search chats"),
+      placeholder: tr("Search chats"),
+    });
+    const results = h("div");
+    const rows = (chats) => {
+      results.replaceChildren(
+        ...(chats.length
+          ? chats.map((c) =>
+              opens(c.title, new Date(c.at).toLocaleString(), () =>
+                detail(c.id),
+              ),
+            )
+          : [tip(tr("No matching chats."))]),
+      );
+      refresh();
+    };
+    search.oninput = async () => {
+      const current = ++sequence;
+      try {
+        const found = await sky.invoke("memoryList", search.value);
+        if (current === sequence && results.isConnected) rows(found.chats);
+      } catch {
+        if (current === sequence && results.isConnected)
+          results.replaceChildren(error());
+      }
+    };
+    const toggle = (key, title, detail) =>
+      toggles(
+        title,
+        detail,
+        state[key],
+        (value) => change(key, undefined, value),
+        { "data-memory-switch": key },
+      );
+    show(
+      tip(
+        tr("For {service} on this computer. Avoid secrets.", {
+          service: destination,
+        }),
+      ),
+      state.failed && error(),
+      toggle("save", tr("Save chat history"), tr("Encrypted on this computer")),
+      toggle(
+        "recall",
+        tr("Use context"),
+        tr("Share relevant text and corrections with {service}", {
+          service: destination,
+        }),
+      ),
+      state.save &&
+        state.recall &&
+        tip(
+          tr(
+            "Say “Remember that…” to save a preference. Desktop actions still need review.",
+          ),
+        ),
+      opens(tr("Saved memories"), tr("Preferences and corrections"), notes),
+      two(
+        btn("sec", tr("Clear history"), () =>
+          confirmRemove("clear", undefined, tr("Clear history")),
+        ),
+        btn("pri", tr("New chat"), () => change("new")),
+      ),
+      search,
+      results,
+      two(
+        btn("sec", tr("Erase all memory"), () =>
+          confirmRemove("erase", undefined, tr("Erase all memory")),
+        ),
+      ),
+    );
+    rows(state.chats);
+  }
+  sky
+    .invoke("memoryList")
+    .then((data) => {
+      if (!list.isConnected) return;
+      state = data;
+      home();
+    })
+    .catch(() =>
+      show(
+        error(),
+        two(
+          btn("sec", tr("Cancel"), closeSettings),
+          btn("pri", tr("Try again"), cancel),
+        ),
+      ),
+    );
+  return [list];
+}
 const titles = {
+  memory: ["Memory", "main"],
   schedules: ["Schedules", "main"],
   skills: ["Skills", "main"],
   ai: ["Your AI", "main"],
@@ -1351,7 +1607,7 @@ function likeness(a, b) {
 // meant if no other comes near. A language, an AI and what's hard to take back
 // need their exact name.
 function nearest(buttons, { said, name }) {
-  const exact = ["language", "models", "switch"].includes(page);
+  const exact = ["memory", "language", "models", "switch"].includes(page);
   const careful = [tr("Never"), tr("Set up again")].map(plain);
   const ranked = buttons
     .map((node) => {
@@ -1422,7 +1678,10 @@ async function say({ text, dy }) {
   }
   const find = () =>
     nearest(
-      [...settings.querySelectorAll("button")].filter((b) => !b.disabled),
+      [...settings.querySelectorAll("button")].filter(
+        (b) =>
+          !b.disabled && !(page === "memory" && b.textContent === tr("Delete")),
+      ),
       wanted,
     );
   const field = settings.querySelector("input.find, textarea");
@@ -1471,13 +1730,26 @@ async function say({ text, dy }) {
 // Draw the open page again when something changed, but keep the place, what
 // is being typed and the focused control.
 function applyPrefs(next) {
+  if (
+    page === "memory" &&
+    (prefs.provider !== next.provider ||
+      prefs.customBaseUrl !== next.customBaseUrl)
+  )
+    closeSettings();
   prefs = next;
   input.lang = prefs.language === "auto" ? "" : prefs.language;
   refresh();
   if (
     !page ||
     recording ||
-    ["instructions", "models", "language", "skills", "schedules"].includes(page)
+    [
+      "instructions",
+      "models",
+      "language",
+      "skills",
+      "schedules",
+      "memory",
+    ].includes(page)
   )
     return;
   const top = $("settings").scrollTop;

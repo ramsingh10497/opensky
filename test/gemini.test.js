@@ -82,6 +82,25 @@ function setup(t, provider = "gemini", options = {}) {
   t.after(() => bot.close());
   return { bot, actions, answers, errors, status, cancelled: () => cancelled };
 }
+test("both live protocols keep memory out of setup and add it to user input", async (t) => {
+  for (const provider of ["gemini", "routerlive"]) {
+    const { bot } = setup(t, provider, {
+      opensky: {
+        interactive: true,
+        memory: () => ({
+          input: (s) => "Atlas note " + s,
+          voice: () => "Spoken context",
+        }),
+      },
+    });
+    const ws = await start(bot);
+    assert.doesNotMatch(JSON.stringify(ws.sent), /Atlas note|Spoken context/);
+    await bot.ask("Explain Atlas");
+    assert.match(JSON.stringify(ws.sent), /Atlas note Explain Atlas/);
+    bot.audio(Buffer.alloc(bot.rate / 25));
+    assert.match(JSON.stringify(ws.sent), /Spoken context/);
+  }
+});
 async function start(bot) {
   const ready = bot.voiceReady();
   const ws = bot.ws;
@@ -109,6 +128,10 @@ test("Google setup blocks media until handshake and typed input starts no backgr
     "NON_BLOCKING",
   );
   assert.match(config.systemInstruction.parts[0].text, /test preferences/);
+  assert.match(
+    config.systemInstruction.parts[0].text,
+    /Track unfinished steps/,
+  );
   // It has to answer in sound, but nobody hears it (#990).
   assert.match(config.systemInstruction.parts[0].text, /only as text/);
   assert.deepEqual(config.contextWindowCompression, { slidingWindow: {} });
@@ -374,6 +397,11 @@ test("OpenRouter uses a bearer key, 24 kHz and one tool reply per completed call
   assert(!ws.url.includes("sk-or-"));
   assert.equal(ws.headers.Authorization, "Bearer sk-or-test");
   assert.equal(ws.sent[0].session.audio.input.format.rate, 24000);
+  assert.match(ws.sent[0].session.instructions, /Track unfinished steps/);
+  assert.match(
+    ws.sent[0].session.instructions,
+    /Never act on a screen change alone/,
+  );
   bot.audio(Buffer.alloc(960));
   await flush();
   assert.equal(ws.sent[1].type, "input_audio_buffer.append");
